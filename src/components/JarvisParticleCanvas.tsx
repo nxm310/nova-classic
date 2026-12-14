@@ -25,6 +25,8 @@ interface JarvisParticleCanvasProps {
   mood: ParticleMood;
   theme?: ParticleThemeId;
   isMuted?: boolean;
+  /** Si true (avatar 3D .GLB actif au premier plan), n'affiche que les anneaux HUD, l'aura cosmique et les symboles flottants. */
+  auraOnly?: boolean;
   onActiveVisualChange?: (label: string | null) => void;
 }
 
@@ -238,6 +240,7 @@ uniform float uTreble;         // [0..1] aigus FFT
 uniform float uThinking;       // [0..1] onde énergétique en réflexion
 uniform float uBlink;          // [0..1] clignement naturel des paupières
 uniform float uThemeMix;       // 0.28 en mode Auto/JARVIS (couleurs authentiques cyan+or), 0.78 sur thèmes personnalisés
+uniform float uAuraOnly;       // 1.0 quand un vrai avatar 3D .GLB occupe le premier plan
 uniform vec3 uColorPrimary;
 uniform vec3 uColorSecondary;
 uniform vec3 uColorCore;
@@ -260,6 +263,15 @@ void main() {
   vec3 pos = aBasePos;
   float isAura = step(4.5, region);
   float isPortrait = 1.0 - isAura;
+
+  // Quand un vrai avatar 3D .GLB est affiché devant, on masque le nuage portrait pour laisser une aura JARVIS pure
+  if (uAuraOnly > 0.5 && isPortrait > 0.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    vColor = vec3(0.0);
+    vAlpha = 0.0;
+    return;
+  }
 
   // --- 1. ANIMATION VIVANTE DU PORTRAIT DE NOVA (priorité absolue, toujours visible) ---
   if (isPortrait > 0.5) {
@@ -461,12 +473,16 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
 }
 
 export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParticleCanvasProps>(
-  function JarvisParticleCanvas({ callState, mood, theme = 'auto', isMuted = false, onActiveVisualChange }, ref) {
+  function JarvisParticleCanvas(
+    { callState, mood, theme = 'auto', isMuted = false, auraOnly = false, onActiveVisualChange },
+    ref
+  ) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const callStateRef = useRef<LiveConnectionState>(callState);
     const moodRef = useRef<ParticleMood>(mood);
     const themeRef = useRef<ParticleThemeId>(theme);
     const isMutedRef = useRef<boolean>(isMuted);
+    const auraOnlyRef = useRef<boolean>(auraOnly);
     const onVisualChangeRef = useRef(onActiveVisualChange);
 
     // État mutable du moteur GPU/2D (aucun re-render React pendant l'animation 60fps)
@@ -505,6 +521,10 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
     useEffect(() => {
       isMutedRef.current = isMuted;
     }, [isMuted]);
+
+    useEffect(() => {
+      auraOnlyRef.current = auraOnly;
+    }, [auraOnly]);
 
     useEffect(() => {
       onVisualChangeRef.current = onActiveVisualChange;
@@ -759,6 +779,7 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
               const uThinking = gl.getUniformLocation(program, 'uThinking');
               const uBlink = gl.getUniformLocation(program, 'uBlink');
               const uThemeMix = gl.getUniformLocation(program, 'uThemeMix');
+              const uAuraOnly = gl.getUniformLocation(program, 'uAuraOnly');
               const uColorPrimary = gl.getUniformLocation(program, 'uColorPrimary');
               const uColorSecondary = gl.getUniformLocation(program, 'uColorSecondary');
               const uColorCore = gl.getUniformLocation(program, 'uColorCore');
@@ -811,6 +832,7 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
                 gl.uniform1f(uThinking, smooth.thinking);
                 gl.uniform1f(uBlink, blinkVal);
                 gl.uniform1f(uThemeMix, smooth.themeMix);
+                gl.uniform1f(uAuraOnly, auraOnlyRef.current ? 1.0 : 0.0);
                 gl.uniform3fv(uColorPrimary, smooth.primary);
                 gl.uniform3fv(uColorSecondary, smooth.secondary);
                 gl.uniform3fv(uColorCore, smooth.core);

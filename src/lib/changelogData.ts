@@ -12,9 +12,31 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.3.1',
+    version: '2.4.0',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Moteur Avatar 3D Réaliste (.GLB · Three.js · 52 Blendshapes ARKit) + Aura JARVIS',
+    highlights: [
+      {
+        category: '🎬 Vrai Visage 3D Réaliste (.GLB Avaturn / KeenTools FaceBuilder)',
+        description:
+          "Intégration de Three.js (GLTFLoader + DRACOLoader) avec éclairage studio cinéma 3 points + rim light dynamique calée sur le thème, cadrage portrait automatique (corps complet ou tête seule) et stockage IndexedDB permanent.",
+      },
+      {
+        category: '🗣️ Animation 52 Blendshapes ARKit & Visèmes Oculus en Temps Réel',
+        description:
+          "Lip-sync multi-bandes FFT 60 fps synchronisé sur la voix de Gemini 4 Live, clignement naturel des yeux, micro-saccades du regard, expressions d'humeur (sourire, attention, sérénité) et mouvements doux de la tête.",
+      },
+      {
+        category: '🌌 Aura Particules & Symboles JARVIS Autour de l’Avatar',
+        description:
+          "Lorsque ton avatar .GLB est actif, les particules basculent automatiquement en aura cosmique + anneaux HUD rotatifs + symboles flottants latéraux pour mettre le visage 3D parfaitement en valeur.",
+      },
+    ],
+  },
+  {
+    version: '2.3.1',
+    date: '14 Décembre 2026',
     title: 'Nouveau Visage Holographique de Face (45 000 Points) : Regard, Lip-Sync & Halo HUD',
     highlights: [
       {

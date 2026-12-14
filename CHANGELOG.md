@@ -4,6 +4,19 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.4.0] — 2026-12-14
+
+### 🎬 Moteur Avatar 3D Réaliste (.GLB · Three.js · 52 Blendshapes ARKit)
+* **Support Natif Avaturn / KeenTools FaceBuilder / Ready Player Me (`Avatar3DCanvas.tsx`, `avatarStorage.ts`)** :
+  * Import en 1 clic de n'importe quel modèle `.glb` / `.gltf` depuis le nouveau menu **Avatar 3D** de l'Appel Direct, sauvegardé de façon permanente dans IndexedDB (supporte les fichiers volumineux hors-ligne).
+  * Éclairage cinéma 3 points (Key chaude, Fill douce, Rim Lights arrière dynamiques calées sur le thème et l'humeur) avec `ACESFilmicToneMapping` et cadrage portrait automatique (corps complet Avaturn T2 ou tête seule FaceBuilder).
+* **Animation Faciale 52 Blendshapes ARKit + Visèmes Oculus** :
+  * Lip-sync multi-bandes FFT 60 fps sur la voix PCM de Gemini 4 Live (`jawOpen`, `viseme_aa/O/E/SS`, `mouthFunnel`, `mouthStretch`), clignement naturel des yeux (`eyeBlinkLeft/Right`), micro-saccades du regard, expressions d'humeur et mouvements d'os `Head`/`Neck`.
+* **Synergie Aura Particules JARVIS (`auraOnly`)** :
+  * Dès qu'un avatar `.glb` est chargé, la couche WebGL bascule en mode `auraOnly` pour conserver uniquement les anneaux HUD rotatifs, la poussière stellaire et les symboles flottants latéraux autour de ton avatar 3D.
+
+---
+
 ## [v2.3.1] — 2026-12-14
 
 ### 🧬 Nouveau Portrait Holographique de Face (45 000 Particules)

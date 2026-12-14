@@ -8,6 +8,13 @@ import {
   JarvisParticleCanvas,
   JarvisParticleHandle,
 } from '@/components/JarvisParticleCanvas';
+import { Avatar3DCanvas, Avatar3DModelInfo } from '@/components/Avatar3DCanvas';
+import {
+  StoredAvatar3D,
+  clearAvatar3D,
+  loadAvatar3D,
+  saveAvatar3DFile,
+} from '@/lib/avatarStorage';
 import {
   MOOD_PALETTES,
   PARTICLE_THEMES,
@@ -41,6 +48,10 @@ import {
   Maximize2,
   Minimize2,
   Palette,
+  Box,
+  Upload,
+  Trash2,
+  ExternalLink,
 } from 'lucide-react';
 
 export type LiveCallState = LiveConnectionState;
@@ -152,6 +163,11 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
   const [inputText, setInputText] = useState('');
   const [isCinemaMode, setIsCinemaMode] = useState(false);
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
+  const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false);
+  const [avatar3D, setAvatar3D] = useState<StoredAvatar3D | null>(null);
+  const [avatarInfo, setAvatarInfo] = useState<Avatar3DModelInfo | null>(null);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [isAvatarLoading, setIsAvatarLoading] = useState(false);
   const [particleTheme, setParticleTheme] = useState<ParticleThemeId>(loadSavedParticleTheme);
   const [activeMood, setActiveMood] = useState<ParticleMood>(() =>
     getBaseMoodForPreset(profile.presetId)
@@ -160,7 +176,22 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const glbInputRef = useRef<HTMLInputElement | null>(null);
   const particleRef = useRef<JarvisParticleHandle | null>(null);
+
+  // Charger automatiquement l'avatar 3D (.GLB) sauvegardé en IndexedDB à l'ouverture
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    loadAvatar3D().then((stored) => {
+      if (!cancelled && stored) {
+        setAvatar3D(stored);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   const handleSelectTheme = (themeId: ParticleThemeId) => {
     setParticleTheme(themeId);
@@ -168,6 +199,32 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
     try {
       window.localStorage.setItem(PARTICLE_THEME_STORAGE_KEY, themeId);
     } catch {}
+  };
+
+  const handleGlbPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarError(null);
+    setIsAvatarLoading(true);
+    try {
+      const saved = await saveAvatar3DFile(file);
+      setAvatarInfo(null);
+      setAvatar3D(saved);
+      setIsAvatarMenuOpen(false);
+    } catch (err: any) {
+      setAvatarError(err?.message || "Impossible d'importer ce fichier .GLB.");
+    } finally {
+      setIsAvatarLoading(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    await clearAvatar3D();
+    setAvatar3D(null);
+    setAvatarInfo(null);
+    setAvatarError(null);
+    setIsAvatarMenuOpen(false);
   };
 
   // Anti-spam / cooldown pour garder les apparitions de visuels vraiment subreptices et élégantes
@@ -386,15 +443,29 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      {/* SCÈNE PLEIN ÉCRAN WEBGL 3D PARTICULES JARVIS */}
+      {/* SCÈNE PLEIN ÉCRAN WEBGL 3D PARTICULES / AURA HUD JARVIS */}
       <JarvisParticleCanvas
         ref={particleRef}
         callState={callState}
         mood={activeMood}
         theme={particleTheme}
         isMuted={isMuted}
+        auraOnly={Boolean(avatar3D)}
         onActiveVisualChange={setActiveVisualLabel}
       />
+
+      {/* VRAI AVATAR 3D .GLB CINÉMATIQUE (THREE.JS + 52 BLENDSHAPES ARKIT) AU PREMIER PLAN */}
+      {avatar3D && (
+        <Avatar3DCanvas
+          glbBuffer={avatar3D.buffer}
+          callState={callState}
+          mood={activeMood}
+          theme={particleTheme}
+          isMuted={isMuted}
+          onModelInfo={setAvatarInfo}
+          onLoadError={(msg) => setAvatarError(msg)}
+        />
+      )}
 
       {/* Input image caché pour le bouton photo rapide */}
       <input
@@ -402,6 +473,15 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
         type="file"
         accept="image/*"
         onChange={handleImagePick}
+        className="hidden"
+      />
+
+      {/* Input .GLB caché pour l'import d'avatar 3D (Avaturn / KeenTools FaceBuilder / Ready Player Me) */}
+      <input
+        ref={glbInputRef}
+        type="file"
+        accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
+        onChange={handleGlbPick}
         className="hidden"
       />
 
@@ -481,11 +561,132 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
             <TelemetryWidget />
           </div>
 
+          {/* Bouton Avatar 3D (.GLB Avaturn / FaceBuilder + 52 Blendshapes ARKit) */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setIsAvatarMenuOpen((prev) => !prev);
+                setIsThemeMenuOpen(false);
+              }}
+              className={`p-2 rounded-xl border transition active:scale-95 flex items-center gap-1.5 text-xs ${
+                isAvatarMenuOpen || avatar3D
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                  : 'bg-white/5 border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
+              }`}
+              title="Importer ou gérer ton avatar 3D .GLB (Avaturn / KeenTools FaceBuilder)"
+            >
+              <Box className="w-4 h-4" />
+              <span className="hidden sm:inline text-[11px] font-medium">
+                {avatar3D ? 'Avatar 3D ON' : 'Avatar 3D'}
+              </span>
+            </button>
+
+            {isAvatarMenuOpen && (
+              <div className="absolute right-0 mt-2 w-72 sm:w-80 p-3 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-white/15 shadow-2xl z-30 animate-in fade-in zoom-in-95 duration-150 text-left">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-cyan-300 font-semibold">
+                    Avatar 3D (.GLB · ARKit)
+                  </span>
+                  {avatarInfo && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-mono text-emerald-300">
+                      {avatarInfo.blendshapeCount > 0
+                        ? `${avatarInfo.blendshapeCount} blendshapes`
+                        : 'Mesh 3D'}
+                    </span>
+                  )}
+                </div>
+
+                {avatar3D ? (
+                  <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 mb-2.5 space-y-1">
+                    <div className="text-xs font-semibold text-white truncate">
+                      {avatar3D.name}
+                    </div>
+                    <div className="text-[11px] text-slate-400 flex items-center justify-between">
+                      <span>{(avatar3D.size / (1024 * 1024)).toFixed(2)} Mo · Stocké en local</span>
+                      {avatarInfo?.hasLipSync && (
+                        <span className="text-emerald-300 font-medium">Lip-Sync ON</span>
+                      )}
+                    </div>
+                    {avatarInfo && !avatarInfo.hasLipSync && (
+                      <p className="text-[10px] text-amber-300/90 leading-snug pt-1">
+                        Modèle sans blendshapes ARKit : mouvement de tête actif. Utilise Avaturn (T2) ou Faceit pour le lip-sync des lèvres.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-300 leading-relaxed mb-2.5">
+                    Importe un vrai visage 3D <code className="text-cyan-300">.glb</code> pour un rendu cinéma éclairé avec lip-sync, clignement des yeux et expressions temps réel.
+                  </p>
+                )}
+
+                {avatarError && (
+                  <p className="text-[11px] text-rose-300 bg-rose-950/60 border border-rose-500/30 rounded-lg p-2 mb-2">
+                    {avatarError}
+                  </p>
+                )}
+
+                <div className="flex items-center gap-2 mb-3">
+                  <button
+                    type="button"
+                    onClick={() => glbInputRef.current?.click()}
+                    disabled={isAvatarLoading}
+                    className="flex-1 py-2 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-50"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{avatar3D ? 'Changer .GLB' : 'Importer .GLB'}</span>
+                  </button>
+                  {avatar3D && (
+                    <button
+                      type="button"
+                      onClick={handleRemoveAvatar}
+                      className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/30 text-rose-300 transition active:scale-95"
+                      title="Retirer l'avatar 3D et revenir aux particules"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="border-t border-white/10 pt-2.5 space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                    Créer ton visage 3D parfait (.GLB) :
+                  </div>
+                  <a
+                    href="https://avaturn.me"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] text-slate-200 transition"
+                  >
+                    <span>
+                      <strong className="text-cyan-300">Avaturn</strong> (Gratuit · 2 min · 52 ARKit)
+                    </span>
+                    <ExternalLink className="w-3 h-3 text-slate-400" />
+                  </a>
+                  <a
+                    href="https://keentools.io/products/facebuilder-for-blender"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] text-slate-200 transition"
+                  >
+                    <span>
+                      <strong className="text-purple-300">KeenTools FaceBuilder</strong> (Blender)
+                    </span>
+                    <ExternalLink className="w-3 h-3 text-slate-400" />
+                  </a>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Sélecteur de Thèmes de Particules */}
           <div className="relative">
             <button
               type="button"
-              onClick={() => setIsThemeMenuOpen((prev) => !prev)}
+              onClick={() => {
+                setIsThemeMenuOpen((prev) => !prev);
+                setIsAvatarMenuOpen(false);
+              }}
               className={`p-2 rounded-xl border transition active:scale-95 flex items-center gap-1.5 text-xs ${
                 isThemeMenuOpen || particleTheme !== 'auto'
                   ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
