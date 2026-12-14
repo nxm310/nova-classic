@@ -2,7 +2,7 @@
 // Capture micro 16 kHz PCM 16-bit LE (AudioWorklet + repli ScriptProcessor)
 // Lecture streaming 24 kHz PCM 16-bit LE sans latence WAV (Web Audio API gapless queue)
 
-import { enforceMediaAudioSession } from './audio';
+import { enforceMediaAudioSession, setLiveAudioSessionActive } from './audio';
 
 export function uint8ToBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -506,15 +506,28 @@ export class PcmMicRecorder {
     const targetSampleRate = this.options.targetSampleRate || 16000;
     const chunkSamples = this.options.chunkSamples || 640; // 40 ms @ 16kHz
 
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-      video: false,
-    });
+    // Crucial Safari macOS/iOS 17+ : passer AudioSession en 'play-and-record' AVANT getUserMedia
+    setLiveAudioSessionActive(true);
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      });
+    } catch (firstErr: any) {
+      // Repli sans contraintes avancées si le matériel/navigateur rejette OverconstrainedError ou NotSupportedError
+      if (firstErr?.name === 'OverconstrainedError' || firstErr?.name === 'NotSupportedError') {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      } else {
+        throw firstErr;
+      }
+    }
     this.stream = stream;
 
     const AudioCtxClass = window.AudioContext || (window as any).webkitAudioContext;

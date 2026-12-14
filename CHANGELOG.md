@@ -4,6 +4,24 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.2.0] — 2026-12-14
+
+### 🎙️ Correctifs Audio Critiques (Safari & Chrome)
+* **Safari macOS / iOS (`AudioSession category is not compatible with audio capture`)** :
+  * Ajout de `setLiveAudioSessionActive(true)` (`navigator.audioSession.type = 'play-and-record'`) avant l'initialisation audio et `getUserMedia` pendant un Appel Direct, avec protection contre le retour prématuré en mode `'playback'` et repli sans contraintes matérielles si nécessaire.
+* **Chrome (`connecté mais muet`)** :
+  * Correction de la vérification d'ouverture WebSocket dans `GeminiLiveManager` (`session.conn?.ws?.readyState === WebSocket.OPEN`) : le wrapper `BrowserWebSocket` de `@google/genai` exposait le vrai `WebSocket` sous `.ws`, empêchant l'envoi des paquets audio PCM 16 kHz et des frames Vision.
+
+### 🎨 Particules 3D : Thèmes, Emojis & Mots-Clés Holographiques
+* **Sélecteur de 9 Thèmes en 1 Clic (`ConversationModal.tsx`, `particleShapes.ts`)** :
+  * Auto (Humeur), JARVIS Cyan, Nébuleuse, Solaire Or, Aurore Boréale, Matrix Néon, Cyber Rose, Magma Feu, Glace Polaire — transitions WebGL douces et sauvegarde `localStorage`.
+* **Emojis 3D en Particules (`generateEmojiPoints`)** :
+  * Détection directe des emojis Unicode + dictionnaire de plus de 100 mots-clés courants (gastronomie, animaux, sports, loisirs, nature, objets, émotions) rasterisés en nuages de points 3D holographiques (contours + détails internes).
+* **Repli Mot-Clé Holographique (`extractFallbackKeyword`, `generateTextPoints`)** :
+  * Lorsqu'aucune silhouette 3D ni emoji ne correspond au sujet évoqué, extraction d'un mot-clé saillant (hors mots vides FR/EN) et projection subreptice en typographie 3D lumineuse dans les particules.
+
+---
+
 ## [v2.1.0] — 2026-12-14
 
 ### 🌌 Animation 3D Particules JARVIS en Appel Direct (WebGL GLSL)

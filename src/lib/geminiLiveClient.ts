@@ -6,7 +6,7 @@ import { CompanionProfile, MemoryItem, ChatMessage } from '@/types/companion';
 import { storage } from '@/lib/storage';
 import { buildSystemInstruction } from '@/lib/promptBuilder';
 import { PcmMicRecorder, PcmStreamPlayer, AudioSpectrum } from '@/lib/pcmAudioEngine';
-import { audioManager } from '@/lib/audio';
+import { audioManager, setLiveAudioSessionActive } from '@/lib/audio';
 
 export type LiveConnectionState =
   | 'idle'
@@ -104,6 +104,10 @@ export class GeminiLiveManager {
 
     options.callbacks.onStateChange('connecting');
 
+    // 0. Basculer immédiatement la session audio Safari iOS/macOS en mode "play-and-record"
+    // avant toute création d'AudioContext ou demande getUserMedia
+    setLiveAudioSessionActive(true);
+
     // 1. Déverrouiller immédiatement le lecteur Web Audio dans le geste utilisateur (indispensable iOS Safari)
     this.player = new PcmStreamPlayer({
       sampleRate: 24000,
@@ -196,7 +200,7 @@ export class GeminiLiveManager {
 
         // Envoi temps réel sur le WebSocket (audio PCM 16 kHz)
         try {
-          if (this.session.conn?.readyState === WebSocket.OPEN) {
+          if (this.isSessionSocketOpen()) {
             this.session.sendRealtimeInput({
               audio: {
                 data: pcmBase64,
@@ -630,12 +634,25 @@ export class GeminiLiveManager {
   }
 
   /**
+   * Vérifie si le WebSocket sous-jacent de la session @google/genai est bien ouvert.
+   * Dans @google/genai/web, session.conn est un wrapper BrowserWebSocket dont le vrai WebSocket est session.conn.ws.
+   */
+  private isSessionSocketOpen(): boolean {
+    if (!this.session || !this.sessionReady) return false;
+    const rawWs = this.session.conn?.ws ?? this.session.conn;
+    if (rawWs && typeof rawWs.readyState === 'number') {
+      return rawWs.readyState === WebSocket.OPEN;
+    }
+    return true;
+  }
+
+  /**
    * Envoie une frame JPEG de partage d'écran ou une image importée directement dans la session Live.
    */
   public sendVideoFrame(jpegBase64: string): void {
     if (!jpegBase64 || !this.session || !this.sessionReady) return;
     try {
-      if (this.session.conn?.readyState === WebSocket.OPEN) {
+      if (this.isSessionSocketOpen()) {
         this.session.sendRealtimeInput({
           video: {
             data: jpegBase64,
@@ -741,6 +758,9 @@ export class GeminiLiveManager {
       this.player.dispose();
       this.player = null;
     }
+
+    // Relâcher le verrou play-and-record pour revenir au canal média standard hors appel
+    setLiveAudioSessionActive(false);
 
     this.currentInputTranscript = '';
     this.currentOutputTranscript = '';

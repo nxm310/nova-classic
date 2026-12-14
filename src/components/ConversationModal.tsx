@@ -10,10 +10,15 @@ import {
 } from '@/components/JarvisParticleCanvas';
 import {
   MOOD_PALETTES,
+  PARTICLE_THEMES,
   ParticleMood,
+  ParticleThemeId,
+  detectEmojiVisual,
   detectMoodFromText,
   detectShapeKeyword,
+  extractFallbackKeyword,
   getBaseMoodForPreset,
+  resolveParticlePalette,
 } from '@/lib/particleShapes';
 import {
   PhoneOff,
@@ -35,6 +40,7 @@ import {
   ImagePlus,
   Maximize2,
   Minimize2,
+  Palette,
 } from 'lucide-react';
 
 export type LiveCallState = LiveConnectionState;
@@ -107,6 +113,19 @@ async function compressImageFileToJpeg(file: File): Promise<{ base64: string; da
   });
 }
 
+const PARTICLE_THEME_STORAGE_KEY = 'nova_particle_theme_v1';
+
+function loadSavedParticleTheme(): ParticleThemeId {
+  if (typeof window === 'undefined') return 'auto';
+  try {
+    const raw = window.localStorage.getItem(PARTICLE_THEME_STORAGE_KEY);
+    if (raw && PARTICLE_THEMES.some((t) => t.id === raw)) {
+      return raw as ParticleThemeId;
+    }
+  } catch {}
+  return 'auto';
+}
+
 export const ConversationModal: React.FC<ConversationModalProps> = ({
   isOpen,
   onClose,
@@ -132,6 +151,8 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
 }) => {
   const [inputText, setInputText] = useState('');
   const [isCinemaMode, setIsCinemaMode] = useState(false);
+  const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
+  const [particleTheme, setParticleTheme] = useState<ParticleThemeId>(loadSavedParticleTheme);
   const [activeMood, setActiveMood] = useState<ParticleMood>(() =>
     getBaseMoodForPreset(profile.presetId)
   );
@@ -140,6 +161,14 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const particleRef = useRef<JarvisParticleHandle | null>(null);
+
+  const handleSelectTheme = (themeId: ParticleThemeId) => {
+    setParticleTheme(themeId);
+    setIsThemeMenuOpen(false);
+    try {
+      window.localStorage.setItem(PARTICLE_THEME_STORAGE_KEY, themeId);
+    } catch {}
+  };
 
   // Anti-spam / cooldown pour garder les apparitions de visuels vraiment subreptices et élégantes
   const lastTriggerAtRef = useRef<number>(0);
@@ -181,16 +210,20 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
       }, 22000);
     }
 
-    // 2. Détection de mot-clé visuel (cooldown 5,2s pour laisser chaque mirage respirer)
+    // 2. Cascade visuelle subreptice : Emoji direct -> Forme 3D -> Emoji mot-clé -> Mot-clé texte holographique
     const now = performance.now();
-    if (now - lastTriggerAtRef.current < 5200) return;
+    if (now - lastTriggerAtRef.current < 4800) return;
 
-    const match =
-      detectShapeKeyword(liveTranscript) || detectShapeKeyword(lastReply);
+    const primaryText = liveTranscript.trim() || lastReply.trim();
+    const secondaryText = liveTranscript.trim() ? lastReply.trim() : '';
 
-    if (match) {
+    // 2a. Forme 3D / silhouette dédiée
+    const shapeMatch =
+      detectShapeKeyword(primaryText) || detectShapeKeyword(secondaryText);
+
+    if (shapeMatch) {
       // Si la Vision écran est active et qu'on parle d'écran/regarder/voir -> projeter la vraie capture d'écran !
-      if (match.id === 'eye' && isVisionActive && onCaptureVisionFrame) {
+      if (shapeMatch.id === 'eye' && isVisionActive && onCaptureVisionFrame) {
         const frame = onCaptureVisionFrame();
         if (frame) {
           lastTriggerAtRef.current = now;
@@ -203,15 +236,49 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
         }
       }
 
-      if (match.id !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 12000) {
+      if (shapeMatch.id !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 12000) {
         lastTriggerAtRef.current = now;
-        lastShapeIdRef.current = match.id;
-        if (match.suggestedMood) {
-          setActiveMood(match.suggestedMood);
+        lastShapeIdRef.current = shapeMatch.id;
+        if (shapeMatch.suggestedMood) {
+          setActiveMood(shapeMatch.suggestedMood);
           if (moodResetTimerRef.current) clearTimeout(moodResetTimerRef.current);
           moodResetTimerRef.current = setTimeout(() => setActiveMood(baseMood), 20000);
         }
-        particleRef.current?.triggerShape(match.id, match.label);
+        particleRef.current?.triggerShape(shapeMatch.id, shapeMatch.label);
+        return;
+      }
+    }
+
+    // 2b. Emoji littéral ou mot-clé mappé vers un emoji expressif (100+ thèmes)
+    const emojiMatch =
+      detectEmojiVisual(primaryText) || detectEmojiVisual(secondaryText);
+
+    if (emojiMatch) {
+      const emojiKey = `emoji:${emojiMatch.emoji}`;
+      if (emojiKey !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 11000) {
+        lastTriggerAtRef.current = now;
+        lastShapeIdRef.current = emojiKey;
+        if (emojiMatch.suggestedMood) {
+          setActiveMood(emojiMatch.suggestedMood);
+          if (moodResetTimerRef.current) clearTimeout(moodResetTimerRef.current);
+          moodResetTimerRef.current = setTimeout(() => setActiveMood(baseMood), 20000);
+        }
+        particleRef.current?.triggerEmoji(emojiMatch.emoji, emojiMatch.label);
+        return;
+      }
+    }
+
+    // 2c. Repli intelligent : projeter un mot-clé marquant de la phrase en particules holographiques 3D
+    if (now - lastTriggerAtRef.current >= 6500) {
+      const fallbackWord =
+        extractFallbackKeyword(primaryText) || extractFallbackKeyword(secondaryText);
+      if (fallbackWord) {
+        const wordKey = `word:${fallbackWord}`;
+        if (wordKey !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 16000) {
+          lastTriggerAtRef.current = now;
+          lastShapeIdRef.current = wordKey;
+          particleRef.current?.triggerKeyword(fallbackWord);
+        }
       }
     }
   }, [isOpen, liveTranscript, lastReply, isVisionActive, onCaptureVisionFrame, profile.presetId]);
@@ -243,13 +310,26 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
     e.preventDefault();
     if (!inputText.trim() || isBusy || callState === 'error') return;
     const text = inputText.trim();
-    // Vérifier immédiatement les mots-clés saisis au clavier dans l'appel
-    const match = detectShapeKeyword(text);
-    if (match) {
+    // Vérifier immédiatement les formes, emojis ou mots-clés saisis au clavier dans l'appel
+    const shapeMatch = detectShapeKeyword(text);
+    const emojiMatch = detectEmojiVisual(text);
+    if (shapeMatch) {
       lastTriggerAtRef.current = performance.now();
-      lastShapeIdRef.current = match.id;
-      if (match.suggestedMood) setActiveMood(match.suggestedMood);
-      particleRef.current?.triggerShape(match.id, match.label);
+      lastShapeIdRef.current = shapeMatch.id;
+      if (shapeMatch.suggestedMood) setActiveMood(shapeMatch.suggestedMood);
+      particleRef.current?.triggerShape(shapeMatch.id, shapeMatch.label);
+    } else if (emojiMatch) {
+      lastTriggerAtRef.current = performance.now();
+      lastShapeIdRef.current = `emoji:${emojiMatch.emoji}`;
+      if (emojiMatch.suggestedMood) setActiveMood(emojiMatch.suggestedMood);
+      particleRef.current?.triggerEmoji(emojiMatch.emoji, emojiMatch.label);
+    } else {
+      const fallbackWord = extractFallbackKeyword(text);
+      if (fallbackWord) {
+        lastTriggerAtRef.current = performance.now();
+        lastShapeIdRef.current = `word:${fallbackWord}`;
+        particleRef.current?.triggerKeyword(fallbackWord);
+      }
     }
     onSendMessage(text);
     setInputText('');
@@ -295,7 +375,9 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
       ? 'bg-cyan-950/70 border-cyan-500/40 text-cyan-300'
       : 'bg-amber-950/70 border-amber-500/40 text-amber-300';
 
-  const moodInfo = MOOD_PALETTES[activeMood];
+  const activePaletteInfo = resolveParticlePalette(particleTheme, activeMood);
+  const selectedThemeMeta =
+    PARTICLE_THEMES.find((t) => t.id === particleTheme) || PARTICLE_THEMES[0];
 
   return (
     <div
@@ -308,6 +390,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
         ref={particleRef}
         callState={callState}
         mood={activeMood}
+        theme={particleTheme}
         isMuted={isMuted}
         onActiveVisualChange={setActiveVisualLabel}
       />
@@ -355,10 +438,14 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
               </span>
               <span
                 className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-mono text-slate-300"
-                title="Ambiance chromatique active des particules"
+                title="Thème / ambiance chromatique active des particules"
               >
                 <Sparkles className="w-2.5 h-2.5 text-cyan-300" />
-                <span>{moodInfo.label}</span>
+                <span>
+                  {particleTheme === 'auto'
+                    ? `Auto · ${activePaletteInfo.label}`
+                    : selectedThemeMeta.label}
+                </span>
               </span>
               {lastLatencyMs != null && (
                 <span
@@ -391,6 +478,56 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="hidden lg:block">
             <TelemetryWidget />
+          </div>
+
+          {/* Sélecteur de Thèmes de Particules */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setIsThemeMenuOpen((prev) => !prev)}
+              className={`p-2 rounded-xl border transition active:scale-95 flex items-center gap-1.5 text-xs ${
+                isThemeMenuOpen || particleTheme !== 'auto'
+                  ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                  : 'bg-white/5 border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
+              }`}
+              title="Choisir le thème de couleurs des particules"
+            >
+              <Palette className="w-4 h-4" />
+              <span className="hidden sm:inline text-[11px] font-medium">Thèmes</span>
+            </button>
+
+            {isThemeMenuOpen && (
+              <div className="absolute right-0 mt-2 w-56 p-2 rounded-2xl bg-slate-950/92 backdrop-blur-xl border border-white/15 shadow-2xl z-30 animate-in fade-in zoom-in-95 duration-150">
+                <div className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                  <span>Thèmes Particules</span>
+                  <span>{selectedThemeMeta.emoji}</span>
+                </div>
+                <div className="grid grid-cols-1 gap-1 mt-1">
+                  {PARTICLE_THEMES.map((t) => {
+                    const isSelected = t.id === particleTheme;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => handleSelectTheme(t.id)}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left text-xs transition ${
+                          isSelected
+                            ? 'bg-white/15 text-white font-semibold border border-white/25'
+                            : 'text-slate-300 hover:bg-white/10 hover:text-white border border-transparent'
+                        }`}
+                      >
+                        <span
+                          className="w-4 h-4 rounded-full shrink-0 border border-white/30 shadow-sm"
+                          style={{ background: t.swatch }}
+                        />
+                        <span className="flex-1 truncate">{t.label}</span>
+                        <span className="text-[11px]">{t.emoji}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Bascule Mode Cinéma (masquer/afficher les textes flottants) */}

@@ -3,21 +3,27 @@
 import React, { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 import { LiveConnectionState, geminiLiveManager } from '@/lib/geminiLiveClient';
 import {
-  MOOD_PALETTES,
   ParticleMood,
+  ParticleThemeId,
   ShapeId,
   generateShapePoints,
+  generateEmojiPoints,
+  generateTextPoints,
+  resolveParticlePalette,
   sampleImageToParticleCloud,
 } from '@/lib/particleShapes';
 
 export interface JarvisParticleHandle {
   triggerShape: (shapeId: ShapeId, label?: string) => void;
+  triggerEmoji: (emoji: string, label?: string) => void;
+  triggerKeyword: (word: string) => void;
   triggerImageCloud: (imageSrc: string, label?: string) => Promise<void>;
 }
 
 interface JarvisParticleCanvasProps {
   callState: LiveConnectionState;
   mood: ParticleMood;
+  theme?: ParticleThemeId;
   isMuted?: boolean;
   onActiveVisualChange?: (label: string | null) => void;
 }
@@ -98,8 +104,8 @@ void main() {
     pos += curl * (uTreble * 0.16);
   }
 
-  // --- 2. Morphing subreptice vers la silhouette mot-clé ou l'image (~56 % des particules) ---
-  float participates = 1.0 - smoothstep(0.50, 0.60, morphRole);
+  // --- 2. Morphing subreptice vers la silhouette mot-clé, emoji, texte ou image (~62 % des particules) ---
+  float participates = 1.0 - smoothstep(0.56, 0.66, morphRole);
   float localMorph = uMorph * participates;
 
   if (localMorph > 0.001) {
@@ -261,10 +267,11 @@ function buildInitialNebulaBuffers(count: number): {
 }
 
 export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParticleCanvasProps>(
-  function JarvisParticleCanvas({ callState, mood, isMuted = false, onActiveVisualChange }, ref) {
+  function JarvisParticleCanvas({ callState, mood, theme = 'auto', isMuted = false, onActiveVisualChange }, ref) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const callStateRef = useRef<LiveConnectionState>(callState);
     const moodRef = useRef<ParticleMood>(mood);
+    const themeRef = useRef<ParticleThemeId>(theme);
     const isMutedRef = useRef<boolean>(isMuted);
     const onVisualChangeRef = useRef(onActiveVisualChange);
 
@@ -294,6 +301,10 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
     }, [mood]);
 
     useEffect(() => {
+      themeRef.current = theme;
+    }, [theme]);
+
+    useEffect(() => {
       isMutedRef.current = isMuted;
     }, [isMuted]);
 
@@ -313,6 +324,29 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
           eng.morphStartAt = performance.now();
           eng.morphDurationMs = 4100; // Mirage holographique subtil 3-4s
           eng.activeLabel = label || shapeId;
+          onVisualChangeRef.current?.(eng.activeLabel);
+        },
+        triggerEmoji(emoji: string, label?: string) {
+          const eng = engineRef.current;
+          if (eng.particleCount <= 0 || !emoji) return;
+          const pts = generateEmojiPoints(emoji, eng.particleCount);
+          eng.targetPositions = pts;
+          eng.uploadTargetBuffer?.(pts);
+          eng.morphStartAt = performance.now();
+          eng.morphDurationMs = 4300;
+          eng.activeLabel = label || emoji;
+          onVisualChangeRef.current?.(eng.activeLabel);
+        },
+        triggerKeyword(word: string) {
+          const eng = engineRef.current;
+          const clean = (word || '').trim();
+          if (eng.particleCount <= 0 || !clean) return;
+          const pts = generateTextPoints(clean, eng.particleCount);
+          eng.targetPositions = pts;
+          eng.uploadTargetBuffer?.(pts);
+          eng.morphStartAt = performance.now();
+          eng.morphDurationMs = 4200;
+          eng.activeLabel = `« ${clean} »`;
           onVisualChangeRef.current?.(eng.activeLabel);
         },
         async triggerImageCloud(imageSrc: string, label?: string) {
@@ -354,6 +388,8 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
       let rafId = 0;
       let disposed = false;
 
+      const initialPalette = resolveParticlePalette(themeRef.current, moodRef.current);
+
       // État lissé pour des transitions organiques sans saccades
       const smooth = {
         voiceOut: 0,
@@ -362,9 +398,9 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
         mid: 0,
         treble: 0,
         thinking: 0,
-        primary: [...MOOD_PALETTES[moodRef.current].primary] as [number, number, number],
-        secondary: [...MOOD_PALETTES[moodRef.current].secondary] as [number, number, number],
-        core: [...MOOD_PALETTES[moodRef.current].core] as [number, number, number],
+        primary: [...initialPalette.primary] as [number, number, number],
+        secondary: [...initialPalette.secondary] as [number, number, number],
+        core: [...initialPalette.core] as [number, number, number],
       };
 
       const computeMorphEnvelope = (nowMs: number): number => {
@@ -415,8 +451,8 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
         smooth.treble += (targetTreble - smooth.treble) * (targetTreble > smooth.treble ? attack : release);
         smooth.thinking += (targetThinking - smooth.thinking) * Math.min(1, dt * 3.5);
 
-        const pal = MOOD_PALETTES[moodRef.current] || MOOD_PALETTES.jarvis;
-        const colorRate = Math.min(1, dt * 1.9);
+        const pal = resolveParticlePalette(themeRef.current, moodRef.current);
+        const colorRate = Math.min(1, dt * 2.1);
         for (let c = 0; c < 3; c++) {
           smooth.primary[c] += (pal.primary[c] - smooth.primary[c]) * colorRate;
           smooth.secondary[c] += (pal.secondary[c] - smooth.secondary[c]) * colorRate;
@@ -641,6 +677,8 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
       };
     }, []);
 
+    const activePalette = resolveParticlePalette(theme, mood);
+
     return (
       <div className="absolute inset-0 bg-black overflow-hidden pointer-events-none select-none">
         <canvas
@@ -653,15 +691,8 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
           className="absolute inset-0 transition-all duration-700 mix-blend-screen pointer-events-none"
           style={{
             background:
-              mood === 'affection'
-                ? 'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(255, 48, 152, 0.26) 0%, rgba(112, 64, 245, 0.12) 44%, rgba(0, 0, 0, 0) 74%)'
-                : mood === 'joy'
-                ? 'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(20, 215, 255, 0.24) 0%, rgba(255, 185, 55, 0.12) 44%, rgba(0, 0, 0, 0) 74%)'
-                : mood === 'calm'
-                ? 'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(24, 215, 178, 0.22) 0%, rgba(70, 108, 245, 0.11) 44%, rgba(0, 0, 0, 0) 74%)'
-                : mood === 'intense'
-                ? 'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(255, 118, 40, 0.26) 0%, rgba(245, 42, 102, 0.12) 44%, rgba(0, 0, 0, 0) 74%)'
-                : 'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(36, 142, 255, 0.26) 0%, rgba(62, 88, 250, 0.12) 44%, rgba(0, 0, 0, 0) 74%)',
+              activePalette.glowCss ||
+              'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(36, 142, 255, 0.26) 0%, rgba(62, 88, 250, 0.12) 44%, rgba(0, 0, 0, 0) 74%)',
           }}
         />
       </div>

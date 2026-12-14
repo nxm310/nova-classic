@@ -12,9 +12,31 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.1.0',
+    version: '2.2.0',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Correctif Micro Safari & Chrome + Thèmes, Emojis 3D & Mots-Clés en Particules',
+    highlights: [
+      {
+        category: '🎙️ Correctif Micro Safari (AudioSession) & Chrome (WebSocket Live)',
+        description:
+          "Passage automatique d'AudioSession en mode 'play-and-record' sur Safari macOS/iOS (corrige 'AudioSession category is not compatible with audio capture') et correction de l'envoi temps réel PCM 16 kHz sur le WebSocket Chrome (@google/genai BrowserWebSocket).",
+      },
+      {
+        category: '🎨 9 Thèmes de Particules Sélectionnables en 1 Clic',
+        description:
+          "Sélecteur de thèmes dans l'en-tête d'Appel Direct : Auto (Humeur), JARVIS Cyan, Nébuleuse, Solaire Or, Aurore Boréale, Matrix Néon, Cyber Rose, Magma Feu et Glace Polaire (mémorisé localement).",
+      },
+      {
+        category: '😀 Emojis 3D & Typographie Mot-Clé de Repli',
+        description:
+          "Tous les emojis tapés ou évoqués (+100 mots-clés mappés : 🥂, 🍕, 🐶, ⚽, 🎸, 🌴, 😂, 🤖...) se forment en particules 3D, et lorsqu'aucun dessin/emoji n'existe, un mot-clé marquant de la phrase apparaît en typographie holographique.",
+      },
+    ],
+  },
+  {
+    version: '2.1.0',
+    date: '14 Décembre 2026',
     title: 'Animation 3D Particules JARVIS : Voix FFT, Humeur & Mirages Holographiques',
     highlights: [
       {

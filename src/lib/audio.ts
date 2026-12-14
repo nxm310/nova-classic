@@ -19,17 +19,41 @@ function revokeActiveBlob() {
 // Audio silencieux encodé en base64 (format WAV 44 bytes valide ultra-court)
 const SILENT_WAV_BASE64 = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAP//';
 
+let liveAudioSessionActive = false;
+
+/**
+ * Configure la session audio iOS/Safari en mode "play-and-record" pour les appels vocaux Live
+ * (indispensable sur Safari macOS/iOS 17+ où le mode "playback" bloque getUserMedia avec
+ * "AudioSession category is not compatible with audio capture").
+ */
+export const setLiveAudioSessionActive = (active: boolean) => {
+  liveAudioSessionActive = active;
+  if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
+    try {
+      const audioSession = (navigator as any).audioSession;
+      const targetType = active ? 'play-and-record' : 'playback';
+      if (audioSession.type !== targetType) {
+        audioSession.type = targetType;
+      }
+    } catch {
+      // Certains navigateurs peuvent ignorer ou restreindre l'écriture
+    }
+  }
+};
+
 /**
  * Configure la session audio iOS en mode "playback" (multimédia / musique)
  * pour éviter qu'iOS ne bascule sur le canal "appel téléphonique" (combiné / earpiece)
  * et garantit l'utilisation de la barre de volume média standard.
+ * Ne rétrograde jamais vers "playback" tant qu'un appel vocal Live est actif.
  */
 export const enforceMediaAudioSession = () => {
   if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
     try {
       const audioSession = (navigator as any).audioSession;
-      if (audioSession.type !== 'playback') {
-        audioSession.type = 'playback';
+      const desiredType = liveAudioSessionActive ? 'play-and-record' : 'playback';
+      if (audioSession.type !== desiredType) {
+        audioSession.type = desiredType;
       }
     } catch (e) {
       // Certains navigateurs peuvent ignorer ou restreindre l'écriture

@@ -5,13 +5,34 @@ import { PersonalityPresetId } from '@/types/companion';
 
 export type ParticleMood = 'jarvis' | 'affection' | 'joy' | 'calm' | 'intense';
 
+export type ParticleThemeId =
+  | 'auto'
+  | 'jarvis'
+  | 'nebula'
+  | 'solar'
+  | 'aurora'
+  | 'matrix'
+  | 'cyber'
+  | 'magma'
+  | 'ice';
+
 export interface MoodPalette {
-  id: ParticleMood;
+  id: string;
   label: string;
   // Couleurs normalisées RGB [0..1] pour shaders WebGL
   primary: [number, number, number];
   secondary: [number, number, number];
   core: [number, number, number];
+  // Gradient CSS du halo atmosphérique central
+  glowCss?: string;
+}
+
+export interface ParticleThemeOption {
+  id: ParticleThemeId;
+  label: string;
+  emoji: string;
+  swatch: string;
+  palette?: MoodPalette;
 }
 
 export const MOOD_PALETTES: Record<ParticleMood, MoodPalette> = {
@@ -22,6 +43,8 @@ export const MOOD_PALETTES: Record<ParticleMood, MoodPalette> = {
     primary: [0.14, 0.56, 1.0],
     secondary: [0.24, 0.34, 0.96],
     core: [0.64, 0.91, 1.0],
+    glowCss:
+      'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(36, 142, 255, 0.26) 0%, rgba(62, 88, 250, 0.12) 44%, rgba(0, 0, 0, 0) 74%)',
   },
   // Magenta / Rose néon + Violet cosmique (frame émotion de la vidéo de référence)
   affection: {
@@ -30,6 +53,8 @@ export const MOOD_PALETTES: Record<ParticleMood, MoodPalette> = {
     primary: [0.98, 0.22, 0.58],
     secondary: [0.46, 0.30, 0.98],
     core: [1.0, 0.72, 0.90],
+    glowCss:
+      'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(255, 48, 152, 0.26) 0%, rgba(112, 64, 245, 0.12) 44%, rgba(0, 0, 0, 0) 74%)',
   },
   // Cyan lumineux + Or solaire (joie, idée, créativité)
   joy: {
@@ -38,6 +63,8 @@ export const MOOD_PALETTES: Record<ParticleMood, MoodPalette> = {
     primary: [0.10, 0.84, 0.98],
     secondary: [1.0, 0.72, 0.22],
     core: [1.0, 0.95, 0.76],
+    glowCss:
+      'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(20, 215, 255, 0.24) 0%, rgba(255, 185, 55, 0.12) 44%, rgba(0, 0, 0, 0) 74%)',
   },
   // Indigo profond + Émeraude boréale (calme, réflexion, nature)
   calm: {
@@ -46,6 +73,8 @@ export const MOOD_PALETTES: Record<ParticleMood, MoodPalette> = {
     primary: [0.12, 0.82, 0.68],
     secondary: [0.28, 0.42, 0.95],
     core: [0.74, 1.0, 0.94],
+    glowCss:
+      'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(24, 215, 178, 0.22) 0%, rgba(70, 108, 245, 0.11) 44%, rgba(0, 0, 0, 0) 74%)',
   },
   // Ambre électrique + Corail incandescent (énergie, urgence, motivation)
   intense: {
@@ -54,8 +83,142 @@ export const MOOD_PALETTES: Record<ParticleMood, MoodPalette> = {
     primary: [1.0, 0.48, 0.16],
     secondary: [0.96, 0.18, 0.40],
     core: [1.0, 0.86, 0.68],
+    glowCss:
+      'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(255, 118, 40, 0.26) 0%, rgba(245, 42, 102, 0.12) 44%, rgba(0, 0, 0, 0) 74%)',
   },
 };
+
+export const PARTICLE_THEMES: ParticleThemeOption[] = [
+  {
+    id: 'auto',
+    label: 'Auto (Humeur)',
+    emoji: '✨',
+    swatch: 'linear-gradient(135deg, #22d3ee, #a855f7, #f43f5e)',
+  },
+  {
+    id: 'jarvis',
+    label: 'JARVIS Cyan',
+    emoji: '💠',
+    swatch: 'linear-gradient(135deg, #38bdf8, #3b82f6)',
+    palette: MOOD_PALETTES.jarvis,
+  },
+  {
+    id: 'nebula',
+    label: 'Nébuleuse',
+    emoji: '🌌',
+    swatch: 'linear-gradient(135deg, #a855f7, #ec4899)',
+    palette: {
+      id: 'nebula',
+      label: 'Nébuleuse',
+      primary: [0.68, 0.24, 1.0],
+      secondary: [0.98, 0.20, 0.68],
+      core: [0.94, 0.80, 1.0],
+      glowCss:
+        'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(174, 62, 255, 0.26) 0%, rgba(248, 52, 174, 0.12) 44%, rgba(0, 0, 0, 0) 74%)',
+    },
+  },
+  {
+    id: 'solar',
+    label: 'Solaire Or',
+    emoji: '☀️',
+    swatch: 'linear-gradient(135deg, #fbbf24, #f97316)',
+    palette: {
+      id: 'solar',
+      label: 'Solaire Or',
+      primary: [1.0, 0.74, 0.16],
+      secondary: [1.0, 0.36, 0.12],
+      core: [1.0, 0.96, 0.76],
+      glowCss:
+        'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(255, 190, 42, 0.26) 0%, rgba(255, 92, 30, 0.12) 44%, rgba(0, 0, 0, 0) 74%)',
+    },
+  },
+  {
+    id: 'aurora',
+    label: 'Aurore Boréale',
+    emoji: '🌿',
+    swatch: 'linear-gradient(135deg, #2dd4bf, #818cf8)',
+    palette: {
+      id: 'aurora',
+      label: 'Aurore',
+      primary: [0.12, 0.92, 0.74],
+      secondary: [0.46, 0.36, 0.98],
+      core: [0.80, 1.0, 0.95],
+      glowCss:
+        'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(30, 235, 188, 0.24) 0%, rgba(116, 92, 250, 0.13) 44%, rgba(0, 0, 0, 0) 74%)',
+    },
+  },
+  {
+    id: 'matrix',
+    label: 'Matrix Néon',
+    emoji: '🟢',
+    swatch: 'linear-gradient(135deg, #22c55e, #059669)',
+    palette: {
+      id: 'matrix',
+      label: 'Matrix',
+      primary: [0.10, 0.96, 0.42],
+      secondary: [0.04, 0.56, 0.36],
+      core: [0.76, 1.0, 0.84],
+      glowCss:
+        'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(24, 245, 108, 0.24) 0%, rgba(10, 142, 92, 0.11) 44%, rgba(0, 0, 0, 0) 74%)',
+    },
+  },
+  {
+    id: 'cyber',
+    label: 'Cyber Rose',
+    emoji: '⚡',
+    swatch: 'linear-gradient(135deg, #f43f5e, #06b6d4)',
+    palette: {
+      id: 'cyber',
+      label: 'Cyber Rose',
+      primary: [1.0, 0.18, 0.56],
+      secondary: [0.08, 0.86, 0.98],
+      core: [1.0, 0.84, 0.94],
+      glowCss:
+        'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(255, 46, 142, 0.25) 0%, rgba(20, 220, 250, 0.13) 44%, rgba(0, 0, 0, 0) 74%)',
+    },
+  },
+  {
+    id: 'magma',
+    label: 'Magma Feu',
+    emoji: '🔥',
+    swatch: 'linear-gradient(135deg, #ef4444, #f59e0b)',
+    palette: {
+      id: 'magma',
+      label: 'Magma',
+      primary: [1.0, 0.28, 0.12],
+      secondary: [0.92, 0.08, 0.24],
+      core: [1.0, 0.88, 0.52],
+      glowCss:
+        'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(255, 72, 30, 0.28) 0%, rgba(235, 20, 62, 0.13) 44%, rgba(0, 0, 0, 0) 74%)',
+    },
+  },
+  {
+    id: 'ice',
+    label: 'Glace Polaire',
+    emoji: '❄️',
+    swatch: 'linear-gradient(135deg, #e0f2fe, #60a5fa)',
+    palette: {
+      id: 'ice',
+      label: 'Glace',
+      primary: [0.56, 0.86, 1.0],
+      secondary: [0.32, 0.52, 0.96],
+      core: [0.96, 0.99, 1.0],
+      glowCss:
+        'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(145, 220, 255, 0.25) 0%, rgba(82, 132, 245, 0.12) 44%, rgba(0, 0, 0, 0) 74%)',
+    },
+  },
+];
+
+export function resolveParticlePalette(
+  theme: ParticleThemeId,
+  mood: ParticleMood
+): MoodPalette {
+  if (theme !== 'auto') {
+    const found = PARTICLE_THEMES.find((t) => t.id === theme);
+    if (found?.palette) return found.palette;
+  }
+  return MOOD_PALETTES[mood] || MOOD_PALETTES.jarvis;
+}
 
 export function getBaseMoodForPreset(presetId?: PersonalityPresetId): ParticleMood {
   switch (presetId) {
@@ -1092,4 +1255,361 @@ export async function sampleImageToParticleCloud(
     img.onerror = () => resolve(null);
     img.src = imageSrc;
   });
+}
+
+// ============================================================================
+// EMOJIS 3D EN PARTICULES + FALLBACK MOT-CLÉ HOLOGRAPHIQUE
+// ============================================================================
+
+export interface EmojiVisualMatch {
+  emoji: string;
+  label: string;
+  suggestedMood?: ParticleMood;
+}
+
+const KEYWORD_EMOJIS: Array<{
+  emoji: string;
+  label: string;
+  suggestedMood?: ParticleMood;
+  regex: RegExp;
+}> = [
+  // Gastronomie & boissons
+  { emoji: '🥂', label: 'Champagne', suggestedMood: 'joy', regex: /\b(champagne|trinquer|apero|aperitif|prosecco|cuvee|fete)\b/ },
+  { emoji: '🍷', label: 'Vin', suggestedMood: 'affection', regex: /\b(vin|bordeaux|bourgogne|vignoble|vigne|raisin|sommelier|wine)\b/ },
+  { emoji: '🍺', label: 'Bière', suggestedMood: 'joy', regex: /\b(biere|bieres|brasserie|beer|pinte)\b/ },
+  { emoji: '🍕', label: 'Pizza', suggestedMood: 'joy', regex: /\b(pizza|pizzeria)\b/ },
+  { emoji: '🍔', label: 'Burger', suggestedMood: 'joy', regex: /\b(burger|hamburger|fastfood)\b/ },
+  { emoji: '🍣', label: 'Sushi', suggestedMood: 'calm', regex: /\b(sushi|sushis|japonais|ramen|maki)\b/ },
+  { emoji: '🥐', label: 'Croissant', suggestedMood: 'joy', regex: /\b(croissant|boulangerie|viennoiserie|baguette|pain)\b/ },
+  { emoji: '🧀', label: 'Fromage', suggestedMood: 'joy', regex: /\b(fromage|raclette|fondue|camembert|cheese)\b/ },
+  { emoji: '🎂', label: 'Gâteau', suggestedMood: 'joy', regex: /\b(gateau|anniversaire|patisserie|dessert|tarte|cake|birthday)\b/ },
+  { emoji: '🍫', label: 'Chocolat', suggestedMood: 'affection', regex: /\b(chocolat|cacao|chocolate|nutella)\b/ },
+  { emoji: '🍦', label: 'Glace', suggestedMood: 'joy', regex: /\b(glace|sorbet|ice cream)\b/ },
+  { emoji: '🍎', label: 'Fruit', suggestedMood: 'calm', regex: /\b(pomme|fraise|banane|orange|fruit|fruits|apple)\b/ },
+  { emoji: '🍳', label: 'Cuisine', suggestedMood: 'joy', regex: /\b(cuisine|cuisiner|recette|repas|diner|dejeuner|manger|restaurant|chef)\b/ },
+
+  // Animaux
+  { emoji: '🐶', label: 'Chien', suggestedMood: 'affection', regex: /\b(chien|chiot|toutou|dog|puppy)\b/ },
+  { emoji: '🦁', label: 'Lion', suggestedMood: 'intense', regex: /\b(lion|tigre|felin|jungle|savane|roi)\b/ },
+  { emoji: '🐺', label: 'Loup', suggestedMood: 'calm', regex: /\b(loup|loups|meute|wolf)\b/ },
+  { emoji: '🦋', label: 'Papillon', suggestedMood: 'affection', regex: /\b(papillon|papillons|butterfly)\b/ },
+  { emoji: '🐉', label: 'Dragon', suggestedMood: 'intense', regex: /\b(dragon|dragons|mythologie)\b/ },
+  { emoji: '🦄', label: 'Licorne', suggestedMood: 'affection', regex: /\b(licorne|unicorn|feerie)\b/ },
+  { emoji: '🐳', label: 'Baleine', suggestedMood: 'calm', regex: /\b(baleine|dauphin|requin|poisson|aquarium|whale|shark)\b/ },
+  { emoji: '🐴', label: 'Cheval', suggestedMood: 'calm', regex: /\b(cheval|chevaux|equitation|horse)\b/ },
+  { emoji: '🐝', label: 'Abeille', suggestedMood: 'joy', regex: /\b(abeille|miel|ruche|bee)\b/ },
+  { emoji: '🦉', label: 'Hibou', suggestedMood: 'calm', regex: /\b(hibou|chouette|owl)\b/ },
+  { emoji: '🐢', label: 'Tortue', suggestedMood: 'calm', regex: /\b(tortue|lent|turtle)\b/ },
+  { emoji: '🐻', label: 'Ours', suggestedMood: 'calm', regex: /\b(ours|panda|bear)\b/ },
+
+  // Sports, arts & loisirs
+  { emoji: '⚽', label: 'Football', suggestedMood: 'intense', regex: /\b(foot|football|match|ballon|stade|but|soccer)\b/ },
+  { emoji: '🏀', label: 'Basket', suggestedMood: 'intense', regex: /\b(basket|basketball|nba)\b/ },
+  { emoji: '🎾', label: 'Tennis', suggestedMood: 'joy', regex: /\b(tennis|raquette|roland)\b/ },
+  { emoji: '🚴', label: 'Vélo', suggestedMood: 'joy', regex: /\b(velo|cyclisme|bicyclette|bike|tour de france)\b/ },
+  { emoji: '⛷️', label: 'Ski', suggestedMood: 'calm', regex: /\b(ski|skier|neige|piste|snowboard)\b/ },
+  { emoji: '🎸', label: 'Guitare', suggestedMood: 'intense', regex: /\b(guitare|rock|metal|guitar)\b/ },
+  { emoji: '🎹', label: 'Piano', suggestedMood: 'calm', regex: /\b(piano|classique|clavier|symphonie)\b/ },
+  { emoji: '🎮', label: 'Gaming', suggestedMood: 'jarvis', regex: /\b(jeu|jeux|gaming|gamer|console|playstation|xbox|nintendo|minecraft|zelda)\b/ },
+  { emoji: '🎬', label: 'Cinéma', suggestedMood: 'affection', regex: /\b(film|cinema|serie|netflix|acteur|realisateur|movie|scene)\b/ },
+  { emoji: '📸', label: 'Photo', suggestedMood: 'joy', regex: /\b(camera|appareil photo|photographie|selfie|cliche)\b/ },
+  { emoji: '🎨', label: 'Art', suggestedMood: 'affection', regex: /\b(art|peinture|dessin|dessiner|tableau|artiste|musee|palette|design)\b/ },
+  { emoji: '🏆', label: 'Trophée', suggestedMood: 'joy', regex: /\b(trophee|medaille|coupe|record|podium|trophy)\b/ },
+
+  // Objets, argent & tech
+  { emoji: '📱', label: 'Mobile', suggestedMood: 'jarvis', regex: /\b(iphone|telephone|smartphone|mobile|android|appli|application)\b/ },
+  { emoji: '💻', label: 'Ordinateur', suggestedMood: 'jarvis', regex: /\b(macbook|laptop|pc|ecran|clavier|bureau|travail)\b/ },
+  { emoji: '🤖', label: 'Robot', suggestedMood: 'jarvis', regex: /\b(robot|android|cyborg|ia|intelligence artificielle|automate)\b/ },
+  { emoji: '💰', label: 'Finance', suggestedMood: 'joy', regex: /\b(argent|euro|euros|dollar|banque|bourse|crypto|bitcoin|salaire|budget|facture|prix|money)\b/ },
+  { emoji: '🎁', label: 'Cadeau', suggestedMood: 'affection', regex: /\b(cadeau|cadeaux|noel|surprise|offrir|gift)\b/ },
+  { emoji: '🔑', label: 'Clé', suggestedMood: 'jarvis', regex: /\b(cle|clef|serrure|mot de passe|acces|key)\b/ },
+  { emoji: '🔭', label: 'Télescope', suggestedMood: 'calm', regex: /\b(telescope|astronomie|astrophysique|comete|eclipse)\b/ },
+  { emoji: '⏳', label: 'Sablier', suggestedMood: 'calm', regex: /\b(sablier|delai|patience|attente)\b/ },
+
+  // Nature & météo
+  { emoji: '🌈', label: 'Arc-en-ciel', suggestedMood: 'joy', regex: /\b(arc en ciel|arc-en-ciel|couleurs|rainbow)\b/ },
+  { emoji: '❄️', label: 'Flocon', suggestedMood: 'calm', regex: /\b(neige|hiver|froid|glace|flocon|snow|winter)\b/ },
+  { emoji: '🌹', label: 'Rose', suggestedMood: 'affection', regex: /\b(rose|bouquet|tulipe|orchidee)\b/ },
+  { emoji: '🌻', label: 'Tournesol', suggestedMood: 'joy', regex: /\b(tournesol|printemps|prairie)\b/ },
+  { emoji: '🌴', label: 'Vacances', suggestedMood: 'joy', regex: /\b(palmier|ile|tropique|tropical|cocotier|paradis|vacances)\b/ },
+  { emoji: '🌋', label: 'Volcan', suggestedMood: 'intense', regex: /\b(volcan|lave|eruption|magma)\b/ },
+  { emoji: '🍀', label: 'Chance', suggestedMood: 'joy', regex: /\b(chance|trefle|bonheur|lucky)\b/ },
+
+  // Expressions & ambiance
+  { emoji: '😂', label: 'Rire', suggestedMood: 'joy', regex: /\b(haha|hahaha|mdr|ptdr|lol|hilarant|mort de rire|fou rire)\b/ },
+  { emoji: '🎉', label: 'Bravo', suggestedMood: 'joy', regex: /\b(bravo|felicitations|youpi|hourra|celebrer|soiree|party)\b/ },
+  { emoji: '😎', label: 'Cool', suggestedMood: 'joy', regex: /\b(cool|styl[eé]|classe|lunettes|swag|nickel)\b/ },
+  { emoji: '😘', label: 'Bisou', suggestedMood: 'affection', regex: /\b(bisou|bisous|calin|tendresse|kiss)\b/ },
+  { emoji: '👻', label: 'Fantôme', suggestedMood: 'calm', regex: /\b(fantome|halloween|esprit|horreur|ghost)\b/ },
+  { emoji: '👽', label: 'Alien', suggestedMood: 'jarvis', regex: /\b(alien|extraterrestre|ovni|ufo)\b/ },
+  { emoji: '✨', label: 'Magie', suggestedMood: 'affection', regex: /\b(magie|magique|sorcier|etincelle|merveille|magic)\b/ },
+  { emoji: '🧘', label: 'Zen', suggestedMood: 'calm', regex: /\b(zen|yoga|meditation|respirer|detente|relax)\b/ },
+  { emoji: '😴', label: 'Sommeil', suggestedMood: 'calm', regex: /\b(fatigue|sieste|sommeil|dodo|bonne nuit|sleep)\b/ },
+];
+
+// Regex Unicode pour détecter un vrai emoji présent directement dans le texte (ex: "😂", "🚀", "🍕", "❤️")
+const UNICODE_EMOJI_REGEX = /(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)/gu;
+
+/**
+ * Détecte soit un emoji littéral dans le texte, soit un mot-clé mappé vers un emoji expressif.
+ */
+export function detectEmojiVisual(text: string): EmojiVisualMatch | null {
+  if (!text || text.trim().length < 1) return null;
+  const recentRaw = text.slice(-140);
+
+  // 1. Priorité aux vrais emojis directement présents dans le texte / la transcription
+  const rawEmojis = Array.from(recentRaw.matchAll(UNICODE_EMOJI_REGEX));
+  if (rawEmojis.length > 0) {
+    const lastEmoji = rawEmojis[rawEmojis.length - 1][1];
+    return {
+      emoji: lastEmoji,
+      label: lastEmoji,
+    };
+  }
+
+  // 2. Sinon recherche dans le dictionnaire de mots-clés -> emojis
+  const tail = normalizeText(recentRaw);
+  let bestMatch: { item: (typeof KEYWORD_EMOJIS)[number]; index: number } | null = null;
+  for (const item of KEYWORD_EMOJIS) {
+    const m = tail.match(item.regex);
+    if (m && typeof m.index === 'number') {
+      if (!bestMatch || m.index > bestMatch.index) {
+        bestMatch = { item, index: m.index };
+      }
+    }
+  }
+
+  if (!bestMatch) return null;
+  return {
+    emoji: bestMatch.item.emoji,
+    label: `${bestMatch.item.emoji} ${bestMatch.item.label}`,
+    suggestedMood: bestMatch.item.suggestedMood,
+  };
+}
+
+/**
+ * Rasterise n'importe quel emoji en nuage de points 3D holographique (contours + détails internes).
+ */
+export function generateEmojiPoints(emoji: string, count: number): Float32Array {
+  const cacheKey = `emoji_${emoji}_${count}`;
+  const cached = shapePointCache.get(cacheKey);
+  if (cached) return cached;
+
+  if (typeof document === 'undefined') {
+    return build3DPlanet(count);
+  }
+
+  const size = 144;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return build3DPlanet(count);
+
+  ctx.clearRect(0, 0, size, size);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '102px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  ctx.fillText(emoji, size / 2, size / 2 + 4);
+
+  const imgData = ctx.getImageData(0, 0, size, size).data;
+  const lum = new Float32Array(size * size);
+  const alpha = new Float32Array(size * size);
+
+  for (let i = 0; i < size * size; i++) {
+    const a = imgData[i * 4 + 3] / 255;
+    alpha[i] = a;
+    lum[i] = a * ((0.299 * imgData[i * 4] + 0.587 * imgData[i * 4 + 1] + 0.114 * imgData[i * 4 + 2]) / 255);
+  }
+
+  const candidates: Array<{ x: number; y: number; l: number; w: number }> = [];
+  let maxW = 0.001;
+
+  for (let y = 1; y < size - 1; y++) {
+    for (let x = 1; x < size - 1; x++) {
+      const idx = y * size + x;
+      if (alpha[idx] < 0.18) continue;
+
+      // Sobel sur alpha + luminance pour faire ressortir à la fois la silhouette et les traits internes de l'emoji
+      const gxA = alpha[idx + 1] - alpha[idx - 1];
+      const gyA = alpha[idx + size] - alpha[idx - size];
+      const gxL = lum[idx + 1] - lum[idx - 1];
+      const gyL = lum[idx + size] - lum[idx - size];
+      const edge = Math.sqrt(gxA * gxA + gyA * gyA) * 1.8 + Math.sqrt(gxL * gxL + gyL * gyL) * 2.2;
+
+      const w = edge + 0.28 + lum[idx] * 0.35;
+      if (w > maxW) maxW = w;
+      candidates.push({ x, y, l: lum[idx], w });
+    }
+  }
+
+  if (candidates.length < 25) {
+    return build3DPlanet(count);
+  }
+
+  const pts = new Float32Array(count * 3);
+  const total = candidates.length;
+  let placed = 0;
+  let guard = 0;
+
+  while (placed < count && guard < count * 8) {
+    guard++;
+    const c = candidates[Math.floor(Math.random() * total)];
+    if (Math.random() <= c.w / maxW + 0.22) {
+      const nx = ((c.x / size) * 2 - 1) * 1.18;
+      const ny = (1 - (c.y / size) * 2) * 1.18;
+      const r2 = nx * nx + ny * ny;
+      const nz = Math.max(-0.2, (0.85 - r2) * 0.22) + (c.l - 0.5) * 0.16 + (Math.random() - 0.5) * 0.05;
+      pts[placed * 3] = nx + (Math.random() - 0.5) * 0.015;
+      pts[placed * 3 + 1] = ny + (Math.random() - 0.5) * 0.015;
+      pts[placed * 3 + 2] = nz;
+      placed++;
+    }
+  }
+
+  while (placed < count) {
+    const c = candidates[placed % total];
+    pts[placed * 3] = ((c.x / size) * 2 - 1) * 1.18;
+    pts[placed * 3 + 1] = (1 - (c.y / size) * 2) * 1.18;
+    pts[placed * 3 + 2] = (Math.random() - 0.5) * 0.14;
+    placed++;
+  }
+
+  shapePointCache.set(cacheKey, pts);
+  return pts;
+}
+
+// Mots vides (stop-words) FR/EN à ignorer lors du choix d'un mot-clé holographique de repli
+const FALLBACK_STOPWORDS = new Set([
+  'alors', 'ainsi', 'apres', 'assez', 'aussi', 'autre', 'autres', 'avant', 'avec', 'avoir',
+  'beaucoup', 'bien', 'bonjour', 'bonsoir', 'cette', 'ceux', 'chaque', 'chose', 'choses',
+  'comme', 'comment', 'coucou', 'dans', 'depuis', 'deux', 'dire', 'dois', 'doit', 'donc',
+  'dont', 'elle', 'elles', 'encore', 'enfin', 'entre', 'etais', 'etait', 'etant', 'etes',
+  'etre', 'faire', 'fais', 'fait', 'faut', 'fois', 'grand', 'grande', 'hello', 'ici',
+  'jamais', 'juste', 'leur', 'leurs', 'mais', 'maintenant', 'meme', 'merci', 'mieux',
+  'moins', 'notre', 'nous', 'parce', 'parler', 'partir', 'passe', 'pense', 'petit', 'petite',
+  'peut', 'peux', 'plus', 'point', 'pour', 'pourquoi', 'pouvoir', 'prend', 'prendre', 'pres',
+  'puis', 'quand', 'quel', 'quelle', 'quelles', 'quels', 'quelque', 'quelques', 'quoi',
+  'rien', 'salut', 'sans', 'savoir', 'sais', 'sait', 'sera', 'serai', 'serait', 'seulement',
+  'sont', 'sous', 'souvent', 'suis', 'super', 'surtout', 'tant', 'temps', 'tous', 'tout',
+  'toute', 'toutes', 'tres', 'trop', 'trouver', 'vais', 'vers', 'veut', 'veux', 'voila',
+  'voir', 'votre', 'vouloir', 'vous', 'vrai', 'vraiment',
+  // EN
+  'about', 'after', 'again', 'also', 'always', 'because', 'before', 'being', 'between',
+  'could', 'does', 'doing', 'done', 'down', 'each', 'even', 'every', 'from', 'good', 'great',
+  'have', 'having', 'here', 'into', 'just', 'know', 'like', 'make', 'many', 'more', 'most',
+  'much', 'need', 'never', 'only', 'other', 'over', 'really', 'right', 'said', 'same',
+  'should', 'some', 'something', 'still', 'such', 'take', 'than', 'that', 'their', 'them',
+  'then', 'there', 'these', 'they', 'thing', 'things', 'think', 'this', 'those', 'through',
+  'time', 'under', 'very', 'want', 'well', 'were', 'what', 'when', 'where', 'which', 'while',
+  'will', 'with', 'without', 'would', 'your', 'yours',
+]);
+
+/**
+ * Extrait un mot-clé saillant (nom propre, concept, mot significatif de 4 à 14 lettres)
+ * lorsqu'aucune silhouette 3D ni emoji ne correspond, afin de l'afficher en particules holographiques.
+ */
+export function extractFallbackKeyword(text: string): string | null {
+  if (!text || text.trim().length < 4) return null;
+  const recent = text.slice(-110);
+  const rawTokens = recent.match(/[A-Za-zÀ-ÖØ-öø-ÿ0-9'-]{4,16}/g);
+  if (!rawTokens || rawTokens.length === 0) return null;
+
+  let bestWord: string | null = null;
+  let bestScore = -1;
+
+  for (let i = 0; i < rawTokens.length; i++) {
+    const raw = rawTokens[i].replace(/^['-]+|['-]+$/g, '');
+    if (raw.length < 4 || raw.length > 14) continue;
+    const norm = normalizeText(raw);
+    if (FALLBACK_STOPWORDS.has(norm)) continue;
+    if (/^\d+$/.test(norm)) continue;
+
+    // Score : favoriser les mots récents, les noms propres (majuscule en milieu de phrase) et les mots descriptifs
+    let score = (i / rawTokens.length) * 3.0 + Math.min(raw.length, 10) * 0.25;
+    if (i > 0 && /^[A-ZÀ-ÖØ-Þ]/.test(raw)) {
+      score += 2.2;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestWord = raw;
+    }
+  }
+
+  if (!bestWord) return null;
+  // Formater élégamment en majuscules pour une lisibilité holographique nette
+  return bestWord.toUpperCase();
+}
+
+/**
+ * Transforme un mot-clé en typographie holographique 3D formée par les particules.
+ */
+export function generateTextPoints(word: string, count: number): Float32Array {
+  const clean = (word || '').trim().toUpperCase().slice(0, 14);
+  if (!clean || typeof document === 'undefined') {
+    return build3DPlanet(count);
+  }
+
+  const cacheKey = `text_${clean}_${count}`;
+  const cached = shapePointCache.get(cacheKey);
+  if (cached) return cached;
+
+  const width = 340;
+  const height = 112;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return build3DPlanet(count);
+
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Ajuster automatiquement la taille de police pour que le mot tienne confortablement dans le cadre
+  let fontSize = 64;
+  ctx.font = `900 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif`;
+  let measured = ctx.measureText(clean).width;
+  while (measured > width - 28 && fontSize > 26) {
+    fontSize -= 4;
+    ctx.font = `900 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif`;
+    measured = ctx.measureText(clean).width;
+  }
+
+  ctx.fillText(clean, width / 2, height / 2 + 2);
+
+  const data = ctx.getImageData(0, 0, width, height).data;
+  const coords: Array<[number, number]> = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const a = data[(y * width + x) * 4 + 3];
+      if (a > 90) {
+        coords.push([x, y]);
+      }
+    }
+  }
+
+  if (coords.length < 20) {
+    return build3DPlanet(count);
+  }
+
+  const pts = new Float32Array(count * 3);
+  const aspect = width / height;
+  for (let i = 0; i < count; i++) {
+    const pick = coords[Math.floor(Math.random() * coords.length)];
+    // Largeur généreuse (~1.42) tout en respectant les proportions des lettres
+    const nx = ((pick[0] / width) * 2 - 1) * 1.42;
+    const ny = (1 - (pick[1] / height) * 2) * (1.42 / aspect);
+    // Léger arc cylindrique holographique en Z
+    const nz = Math.cos(nx * 0.9) * 0.14 + (Math.random() - 0.5) * 0.06;
+
+    pts[i * 3] = nx + (Math.random() - 0.5) * 0.012;
+    pts[i * 3 + 1] = ny + (Math.random() - 0.5) * 0.012;
+    pts[i * 3 + 2] = nz;
+  }
+
+  shapePointCache.set(cacheKey, pts);
+  return pts;
 }
