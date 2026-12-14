@@ -477,6 +477,8 @@ export class PcmMicRecorder {
   private scriptNode: ScriptProcessorNode | null = null;
   private silentGain: GainNode | null = null;
   private workletUrl: string | null = null;
+  private workletWatchdog: ReturnType<typeof setTimeout> | null = null;
+  private receivedWorkletFrame = false;
   private isPaused = false;
   private isRunning = false;
   private options: PcmMicRecorderOptions;
@@ -506,8 +508,23 @@ export class PcmMicRecorder {
     const targetSampleRate = this.options.targetSampleRate || 16000;
     const chunkSamples = this.options.chunkSamples || 640; // 40 ms @ 16kHz
 
-    // Crucial Safari macOS/iOS 17+ : passer AudioSession en 'play-and-record' AVANT getUserMedia
+    // 1. Passer AudioSession Safari en 'play-and-record' et créer l'AudioContext SYNCHRONEMENT
+    //    avant tout await getUserMedia() afin de conserver le déverrouillage geste utilisateur !
     setLiveAudioSessionActive(true);
+
+    const AudioCtxClass = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtxClass) {
+      throw new Error("Web Audio API non supportée par ce navigateur.");
+    }
+
+    try {
+      this.ctx = new AudioCtxClass({ latencyHint: 'interactive' });
+    } catch {
+      this.ctx = new AudioCtxClass();
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
 
     let stream: MediaStream;
     try {
@@ -530,17 +547,6 @@ export class PcmMicRecorder {
     }
     this.stream = stream;
 
-    const AudioCtxClass = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtxClass) {
-      throw new Error("Web Audio API non supportée par ce navigateur.");
-    }
-
-    try {
-      this.ctx = new AudioCtxClass({ latencyHint: 'interactive' });
-    } catch {
-      this.ctx = new AudioCtxClass();
-    }
-
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume().catch(() => {});
     }
@@ -554,44 +560,13 @@ export class PcmMicRecorder {
     this.freqBuffer = new Uint8Array(this.analyser.frequencyBinCount);
     this.sourceNode.connect(this.analyser);
 
-    // Gain muet vers destination pour maintenir le graphe actif sur Safari sans retour micro dans les enceintes
+    // Gain muet vers destination pour maintenir le graphe actif sur Safari/Chrome sans retour micro dans les enceintes
     this.silentGain = this.ctx.createGain();
     this.silentGain.gain.value = 0;
     this.silentGain.connect(this.ctx.destination);
 
-    let usedWorklet = false;
-
-    if (this.ctx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
-      try {
-        const blob = new Blob([PCM_RECORDER_WORKLET_CODE], { type: 'application/javascript' });
-        this.workletUrl = URL.createObjectURL(blob);
-        await this.ctx.audioWorklet.addModule(this.workletUrl);
-
-        this.workletNode = new AudioWorkletNode(this.ctx, 'pcm16-recorder-processor', {
-          processorOptions: {
-            targetSampleRate,
-            chunkSamples,
-          },
-        });
-
-        this.workletNode.port.onmessage = (event) => {
-          if (!this.isRunning || this.isPaused) return;
-          const { pcm, rms } = event.data as { pcm: ArrayBuffer; rms: number };
-          if (!pcm || pcm.byteLength === 0) return;
-          const base64 = uint8ToBase64(new Uint8Array(pcm));
-          this.options.onAudioChunk(base64, rms || 0);
-        };
-
-        this.sourceNode.connect(this.workletNode);
-        this.workletNode.connect(this.silentGain);
-        usedWorklet = true;
-      } catch (err) {
-        console.warn('[PcmMicRecorder] AudioWorklet indisponible, repli ScriptProcessor:', err);
-        this.revokeWorkletUrl();
-      }
-    }
-
-    if (!usedWorklet) {
+    const attachScriptProcessor = () => {
+      if (!this.ctx || !this.sourceNode || !this.silentGain || this.scriptNode) return;
       const bufferSize = 2048;
       this.scriptNode = this.ctx.createScriptProcessor(bufferSize, 1, 1);
       const inputRate = this.ctx.sampleRate;
@@ -624,6 +599,58 @@ export class PcmMicRecorder {
 
       this.sourceNode.connect(this.scriptNode);
       this.scriptNode.connect(this.silentGain);
+    };
+
+    let usedWorklet = false;
+    this.receivedWorkletFrame = false;
+
+    if (this.ctx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
+      try {
+        const blob = new Blob([PCM_RECORDER_WORKLET_CODE], { type: 'application/javascript' });
+        this.workletUrl = URL.createObjectURL(blob);
+        await this.ctx.audioWorklet.addModule(this.workletUrl);
+
+        this.workletNode = new AudioWorkletNode(this.ctx, 'pcm16-recorder-processor', {
+          processorOptions: {
+            targetSampleRate,
+            chunkSamples,
+          },
+        });
+
+        this.workletNode.port.onmessage = (event) => {
+          this.receivedWorkletFrame = true;
+          if (!this.isRunning || this.isPaused) return;
+          const { pcm, rms } = event.data as { pcm: ArrayBuffer; rms: number };
+          if (!pcm || pcm.byteLength === 0) return;
+          const base64 = uint8ToBase64(new Uint8Array(pcm));
+          this.options.onAudioChunk(base64, rms || 0);
+        };
+
+        this.sourceNode.connect(this.workletNode);
+        this.workletNode.connect(this.silentGain);
+        usedWorklet = true;
+
+        // Chien de garde : si AudioWorklet ne produit aucune trame sous 900 ms (ex: Safari Blob worklet bloqué),
+        // basculer automatiquement sur ScriptProcessorNode !
+        this.workletWatchdog = setTimeout(() => {
+          this.workletWatchdog = null;
+          if (this.isRunning && !this.receivedWorkletFrame) {
+            console.warn('[PcmMicRecorder] Aucune trame AudioWorklet reçue, bascule automatique ScriptProcessor.');
+            try {
+              this.workletNode?.disconnect();
+              this.workletNode = null;
+            } catch {}
+            attachScriptProcessor();
+          }
+        }, 900);
+      } catch (err) {
+        console.warn('[PcmMicRecorder] AudioWorklet indisponible, repli ScriptProcessor:', err);
+        this.revokeWorkletUrl();
+      }
+    }
+
+    if (!usedWorklet) {
+      attachScriptProcessor();
     }
 
     this.isRunning = true;
@@ -648,6 +675,11 @@ export class PcmMicRecorder {
   public stop(): void {
     this.isRunning = false;
     this.isPaused = false;
+
+    if (this.workletWatchdog) {
+      clearTimeout(this.workletWatchdog);
+      this.workletWatchdog = null;
+    }
 
     try {
       if (this.workletNode) {

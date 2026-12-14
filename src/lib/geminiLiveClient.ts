@@ -108,7 +108,8 @@ export class GeminiLiveManager {
     // avant toute création d'AudioContext ou demande getUserMedia
     setLiveAudioSessionActive(true);
 
-    // 1. Déverrouiller immédiatement le lecteur Web Audio dans le geste utilisateur (indispensable iOS Safari)
+    // 1. Démarrer le micro PCM 16 kHz SYNCHRONEMENT dans le geste utilisateur (avant tout await)
+    //    et déverrouiller le lecteur Web Audio + ouvrir le WebSocket en parallèle !
     this.player = new PcmStreamPlayer({
       sampleRate: 24000,
       gain: 1.25,
@@ -138,14 +139,13 @@ export class GeminiLiveManager {
         }
       },
     });
-    await this.player.init();
 
-    // 2. Démarrer le micro PCM 16 kHz en parallèle de l'ouverture WebSocket (réduit le temps de connexion)
+    const playerPromise = this.player.init();
     const micPromise = this.startMicrophone();
     const wsPromise = this.openLiveWebSocket(false);
 
     try {
-      await Promise.all([micPromise, wsPromise]);
+      await Promise.all([playerPromise, micPromise, wsPromise]);
       if (this.isActive) {
         audioManager.playListeningCue();
         this.startLevelMonitor();

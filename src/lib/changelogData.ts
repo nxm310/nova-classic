@@ -12,9 +12,26 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.4.0',
+    version: '2.4.1',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Correctif Micro Universel (Safari & Chrome) + Visage Net & Particules 45k',
+    highlights: [
+      {
+        category: '🎙️ Correctif Micro Chat & Appel Direct (Safari & Chrome)',
+        description:
+          "Création synchrone de l'AudioContext avant getUserMedia(), mode AudioSession 'auto' hors appel (ne verrouille plus le micro Safari), chien de garde ScriptProcessor automatique si AudioWorklet ne répond pas et support complet dictée vocale Chat.",
+      },
+      {
+        category: '✨ Visage Détouré Net Sous les 45 000 Particules JARVIS',
+        description:
+          "Ajout d'un calque portrait détouré semi-opaque à bords fondus respirant avec la voix, sublimé par les 45 000 particules lumineuses WebGL en mode Screen, les anneaux HUD rotatifs et les symboles flottants.",
+      },
+    ],
+  },
+  {
+    version: '2.4.0',
+    date: '14 Décembre 2026',
     title: 'Moteur Avatar 3D Réaliste (.GLB · Three.js · 52 Blendshapes ARKit) + Aura JARVIS',
     highlights: [
       {

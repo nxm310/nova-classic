@@ -8,7 +8,7 @@ import {
 } from '@/types/companion';
 import { DEFAULT_PROFILE, PERSONALITY_PRESETS } from '@/lib/constants';
 import { storage } from '@/lib/storage';
-import { audioManager } from '@/lib/audio';
+import { audioManager, setLiveAudioSessionActive } from '@/lib/audio';
 import { cleanTextForSpeech } from '@/lib/speechUtils';
 import { SettingsModal } from '@/components/SettingsModal';
 import { AudioVisualizer } from '@/components/AudioVisualizer';
@@ -543,14 +543,16 @@ ${promptText}`;
 
   // --- Dictée Vocale Simple (Microphone) ---
   const toggleVoiceRecording = async () => {
-    // Déverrouiller immédiatement le pipeline audio sur le tap utilisateur (requis iOS)
-    audioManager.unlock().catch(() => {});
-
     if (isRecording) {
       recognitionRef.current?.stop();
       setIsRecording(false);
+      setLiveAudioSessionActive(false);
       return;
     }
+
+    // Basculer AudioSession Safari en 'play-and-record' avant d'ouvrir la dictée vocale
+    setLiveAudioSessionActive(true);
+    audioManager.unlock().catch(() => {});
 
     streamingSpeechQueue.stop();
     audioManager.stopAll();
@@ -563,6 +565,7 @@ ${promptText}`;
     const rec = audioManager.createSpeechRecognition(
       (transcript) => {
         setIsRecording(false);
+        setLiveAudioSessionActive(false);
         if (transcript.trim()) {
           handleSendMessage(transcript.trim());
         }
@@ -570,9 +573,11 @@ ${promptText}`;
       (err) => {
         console.warn('Erreur reconnaissance vocale:', err);
         setIsRecording(false);
+        setLiveAudioSessionActive(false);
       },
       () => {
         setIsRecording(false);
+        setLiveAudioSessionActive(false);
       }
     );
 

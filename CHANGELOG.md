@@ -4,6 +4,21 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.4.1] — 2026-12-14
+
+### 🎙️ Correctif Micro Universel (Safari & Chrome, Chat + Appel Direct)
+* **AudioContext Synchrone & Chien de Garde ScriptProcessor (`pcmAudioEngine.ts`, `geminiLiveClient.ts`)** :
+  * Création et reprise synchrone de l'`AudioContext` micro dès le clic utilisateur (avant `await getUserMedia()`) + lancement parallèle avec le lecteur et le WebSocket.
+  * Chien de garde 900 ms qui bascule automatiquement sur `ScriptProcessorNode` si `AudioWorklet` (Blob) ne produit pas de trame.
+* **AudioSession Non-Bloquante (`audio.ts`, `page.tsx`)** :
+  * Utilisation de `'play-and-record'` pendant l'Appel Direct et la dictée vocale Chat, et `'auto'` (jamais `'playback'`) hors appel pour éviter tout blocage matériel du micro sur Safari macOS/iOS.
+
+### ✨ Visage Détouré Net + Surcouche 45 000 Particules JARVIS
+* **Calque Portrait Détouré Semi-Opaque (`public/nova-face-holo.png`, `JarvisParticleCanvas.tsx`)** :
+  * Portrait de face détouré avec contour fondu doux centré sous les 45 000 particules WebGL en mode `mix-blend-screen`, animé en respiration et luminosité vocale 60 fps pour rendre le visage immédiatement net et reconnaissable.
+
+---
+
 ## [v2.4.0] — 2026-12-14
 
 ### 🎬 Moteur Avatar 3D Réaliste (.GLB · Three.js · 52 Blendshapes ARKit)

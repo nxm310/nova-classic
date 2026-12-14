@@ -31,7 +31,8 @@ export const setLiveAudioSessionActive = (active: boolean) => {
   if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
     try {
       const audioSession = (navigator as any).audioSession;
-      const targetType = active ? 'play-and-record' : 'playback';
+      // Toujours utiliser 'auto' (jamais 'playback') hors appel pour ne jamais bloquer le micro/dictée sur Safari
+      const targetType = active ? 'play-and-record' : 'auto';
       if (audioSession.type !== targetType) {
         audioSession.type = targetType;
       }
@@ -42,16 +43,15 @@ export const setLiveAudioSessionActive = (active: boolean) => {
 };
 
 /**
- * Configure la session audio iOS en mode "playback" (multimédia / musique)
- * pour éviter qu'iOS ne bascule sur le canal "appel téléphonique" (combiné / earpiece)
- * et garantit l'utilisation de la barre de volume média standard.
- * Ne rétrograde jamais vers "playback" tant qu'un appel vocal Live est actif.
+ * Configure la session audio iOS/Safari :
+ * - 'play-and-record' pendant un appel Live ou une dictée vocale (indispensable pour le micro)
+ * - 'auto' sinon (évite de verrouiller le micro avec 'playback' sur Safari macOS/iOS 17+).
  */
 export const enforceMediaAudioSession = () => {
   if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
     try {
       const audioSession = (navigator as any).audioSession;
-      const desiredType = liveAudioSessionActive ? 'play-and-record' : 'playback';
+      const desiredType = liveAudioSessionActive ? 'play-and-record' : 'auto';
       if (audioSession.type !== desiredType) {
         audioSession.type = desiredType;
       }

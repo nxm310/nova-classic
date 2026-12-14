@@ -50,6 +50,14 @@ function resolvePortraitBinUrl(): string {
   return '/nova-portrait.bin';
 }
 
+function resolvePortraitOverlayUrl(): string {
+  if (typeof window === 'undefined') return '/nova-face-holo.png';
+  if (window.location.pathname.startsWith('/nova-classic')) {
+    return '/nova-classic/nova-face-holo.png';
+  }
+  return '/nova-face-holo.png';
+}
+
 async function loadPortraitCloud(): Promise<DecodedPortraitCloud | null> {
   if (cachedPortraitPromise) return cachedPortraitPromise;
 
@@ -416,11 +424,11 @@ void main() {
 
   vColor = finalRgb + uColorCore * (energyBoost * 0.40);
 
-  // Scintillement organique subtil + luminosité calibrée pour un rendu holographique éclatant
+  // Scintillement organique délicat sur le visage (pour laisser le portrait net briller) + éclat fort sur l'aura HUD & symboles
   float twinkle = 0.86 + 0.14 * sin(uTime * (2.0 + seed * 3.8) + seed * 35.0);
   float baseAlpha = isPortrait > 0.5
-    ? (0.34 + bright * 0.62 + energyBoost * 0.22 + uVoiceOut * 0.12)
-    : (0.24 + bright * 0.42 + uMorph * 0.55);
+    ? (0.12 + bright * 0.24 + energyBoost * 0.20 + uVoiceOut * 0.10)
+    : (0.28 + bright * 0.46 + uMorph * 0.58);
 
   // Légère atténuation des yeux pendant le pic du clignement
   if (region > 0.5 && region < 1.5) {
@@ -478,6 +486,7 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
     ref
   ) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const portraitLayerRef = useRef<HTMLImageElement | null>(null);
     const callStateRef = useRef<LiveConnectionState>(callState);
     const moodRef = useRef<ParticleMood>(mood);
     const themeRef = useRef<ParticleThemeId>(theme);
@@ -838,6 +847,18 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
                 gl.uniform3fv(uColorCore, smooth.core);
 
                 gl.drawArrays(gl.POINTS, 0, data.count);
+
+                // Animer subtilement le calque portrait semi-opaque (respiration + éclat vocal, 0 re-render)
+                const pImg = portraitLayerRef.current;
+                if (pImg && !auraOnlyRef.current) {
+                  const breathScale = 1.0 + Math.sin(tSec * 1.15) * 0.008 + smooth.voiceOut * 0.022;
+                  const driftX = Math.sin(tSec * 0.42) * 3.5;
+                  const driftY = Math.cos(tSec * 0.31) * 2.0 + Math.sin(tSec * 1.15) * 2.5;
+                  const glowBright = 0.94 + smooth.voiceOut * 0.20 + smooth.voiceIn * 0.08;
+                  pImg.style.transform = `translate3d(${driftX.toFixed(2)}px, ${driftY.toFixed(2)}px, 0) scale(${breathScale.toFixed(4)})`;
+                  pImg.style.filter = `brightness(${glowBright.toFixed(3)}) contrast(1.06) saturate(0.92)`;
+                }
+
                 rafId = requestAnimationFrame(render);
               };
 
@@ -947,17 +968,33 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
     }, []);
 
     const activePalette = resolveParticlePalette(theme, mood);
+    const portraitSrc = resolvePortraitOverlayUrl();
 
     return (
       <div className="absolute inset-0 bg-black overflow-hidden pointer-events-none select-none">
+        {/* Calque portrait détouré semi-opaque (visage parfaitement net et reconnaissable sous les 45 000 particules) */}
+        {!auraOnly && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <img
+              ref={portraitLayerRef}
+              src={portraitSrc}
+              alt=""
+              aria-hidden="true"
+              className="w-[70vmin] h-[70vmin] max-w-[540px] max-h-[540px] object-contain opacity-[0.74] transition-opacity duration-500 will-change-transform translate-y-[2%]"
+            />
+          </div>
+        )}
+
+        {/* Surcouche WebGL 45 000 particules lumineuses en mode Screen (noir = transparent, particules + HUD + symboles brillent par-dessus) */}
         <canvas
           ref={canvasRef}
-          className="w-full h-full block"
+          className="relative z-[1] w-full h-full block mix-blend-screen"
           aria-hidden="true"
         />
-        {/* Halo atmosphérique additif subtil derrière/autour du portrait holographique */}
+
+        {/* Halo atmosphérique additif subtil autour du portrait */}
         <div
-          className="absolute inset-0 transition-all duration-700 mix-blend-screen pointer-events-none opacity-80"
+          className="absolute inset-0 z-[2] transition-all duration-700 mix-blend-screen pointer-events-none opacity-75"
           style={{
             background:
               activePalette.glowCss ||
