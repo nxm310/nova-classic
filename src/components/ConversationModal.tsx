@@ -126,6 +126,36 @@ async function compressImageFileToJpeg(file: File): Promise<{ base64: string; da
 
 const PARTICLE_THEME_STORAGE_KEY = 'nova_particle_theme_v1';
 
+function resolveDefaultAvatarUrl(): string {
+  if (typeof window === 'undefined') return '/nova-avatar.glb';
+  if (window.location.pathname.startsWith('/nova-classic')) {
+    return '/nova-classic/nova-avatar.glb';
+  }
+  return '/nova-avatar.glb';
+}
+
+let cachedDefaultAvatarPromise: Promise<StoredAvatar3D | null> | null = null;
+async function loadDefaultBuiltInAvatar3D(): Promise<StoredAvatar3D | null> {
+  if (cachedDefaultAvatarPromise) return cachedDefaultAvatarPromise;
+  cachedDefaultAvatarPromise = (async () => {
+    try {
+      let res = await fetch(resolveDefaultAvatarUrl());
+      if (!res.ok) res = await fetch('./nova-avatar.glb');
+      if (!res.ok) return null;
+      const buffer = await res.arrayBuffer();
+      return {
+        name: 'Portrait 3D Réaliste (intégré)',
+        size: buffer.byteLength,
+        updatedAt: Date.now(),
+        buffer,
+      };
+    } catch {
+      return null;
+    }
+  })();
+  return cachedDefaultAvatarPromise;
+}
+
 function loadSavedParticleTheme(): ParticleThemeId {
   if (typeof window === 'undefined') return 'auto';
   try {
@@ -165,6 +195,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
   const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false);
   const [avatar3D, setAvatar3D] = useState<StoredAvatar3D | null>(null);
+  const [isCustomAvatar, setIsCustomAvatar] = useState(false);
   const [avatarInfo, setAvatarInfo] = useState<Avatar3DModelInfo | null>(null);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const [isAvatarLoading, setIsAvatarLoading] = useState(false);
@@ -179,13 +210,21 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
   const glbInputRef = useRef<HTMLInputElement | null>(null);
   const particleRef = useRef<JarvisParticleHandle | null>(null);
 
-  // Charger automatiquement l'avatar 3D (.GLB) sauvegardé en IndexedDB à l'ouverture
+  // Charger automatiquement l'avatar 3D (.GLB) sauvegardé en IndexedDB, ou le portrait 3D réaliste intégré par défaut
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
-    loadAvatar3D().then((stored) => {
-      if (!cancelled && stored) {
+    loadAvatar3D().then(async (stored) => {
+      if (cancelled) return;
+      if (stored) {
         setAvatar3D(stored);
+        setIsCustomAvatar(true);
+      } else {
+        const builtIn = await loadDefaultBuiltInAvatar3D();
+        if (!cancelled && builtIn) {
+          setAvatar3D(builtIn);
+          setIsCustomAvatar(false);
+        }
       }
     });
     return () => {
@@ -211,6 +250,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
       const saved = await saveAvatar3DFile(file);
       setAvatarInfo(null);
       setAvatar3D(saved);
+      setIsCustomAvatar(true);
       setIsAvatarMenuOpen(false);
     } catch (err: any) {
       setAvatarError(err?.message || "Impossible d'importer ce fichier .GLB.");
@@ -221,9 +261,11 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
 
   const handleRemoveAvatar = async () => {
     await clearAvatar3D();
-    setAvatar3D(null);
     setAvatarInfo(null);
     setAvatarError(null);
+    const builtIn = await loadDefaultBuiltInAvatar3D();
+    setAvatar3D(builtIn);
+    setIsCustomAvatar(false);
     setIsAvatarMenuOpen(false);
   };
 
@@ -636,12 +678,12 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
                     <Upload className="w-3.5 h-3.5" />
                     <span>{avatar3D ? 'Changer .GLB' : 'Importer .GLB'}</span>
                   </button>
-                  {avatar3D && (
+                  {isCustomAvatar && (
                     <button
                       type="button"
                       onClick={handleRemoveAvatar}
                       className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/30 text-rose-300 transition active:scale-95"
-                      title="Retirer l'avatar 3D et revenir aux particules"
+                      title="Revenir au portrait 3D réaliste intégré"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

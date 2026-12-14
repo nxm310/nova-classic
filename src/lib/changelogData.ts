@@ -12,9 +12,31 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.4.1',
+    version: '2.5.0',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Portrait 3D Réaliste Animé Intégré (.GLB · 14 Morph Targets ARKit) — Zéro Points sur le Visage',
+    highlights: [
+      {
+        category: '🎬 Vrai Maillage 3D Texturé & Sculpté Intégré (nova-avatar.glb)',
+        description:
+          "Chargement automatique d'un vrai visage 3D lisse (12 565 sommets, 13 242 triangles) éclairé en studio 3 points avec rim light dynamique — plus aucun nuage de points superposé sur le visage.",
+      },
+      {
+        category: '👄 Lèvres Séparées Physiquement, Clignement Réel & Sourire',
+        description:
+          "14 morph targets ARKit/Oculus intégrés : la bouche s'ouvre réellement en lip-sync sur la voix (avec cavité buccale ombrée), les paupières supérieures clignent physiquement, les sourcils et le sourire réagissent à l'humeur et la tête bouge en 3D.",
+      },
+      {
+        category: '🌌 Aura JARVIS & Symboles Latéraux Purs',
+        description:
+          "Les anneaux HUD rotatifs et les symboles occasionnels gravitent proprement autour du visage 3D sans jamais l'encombrer, et tu peux toujours importer ton propre .GLB (Avaturn / FaceBuilder) en 1 clic.",
+      },
+    ],
+  },
+  {
+    version: '2.4.1',
+    date: '14 Décembre 2026',
     title: 'Correctif Micro Universel (Safari & Chrome) + Visage Net & Particules 45k',
     highlights: [
       {

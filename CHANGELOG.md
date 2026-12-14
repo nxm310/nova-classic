@@ -4,6 +4,18 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.5.0] — 2026-12-14
+
+### 🎬 Vrai Portrait 3D Réaliste Animé Intégré (`public/nova-avatar.glb`)
+* **Maillage 3D Sculpté & Texturé (12 565 sommets, 13 242 triangles)** :
+  * Remplacement définitif de la superposition de points par un vrai modèle 3D `.GLB` chargé automatiquement dans Three.js (`Avatar3DCanvas.tsx`) avec éclairage cinéma 3 points + rim light dynamique calée sur le thème.
+* **14 Morph Targets ARKit / Oculus Intégrés** :
+  * Couture labiale séparée physiquement + cavité buccale interne pour un vrai lip-sync vocal (`jawOpen`, `viseme_aa`, `viseme_O`, `viseme_E`, `mouthFunnel`, `mouthStretchLeft/Right`), vrai clignement des paupières (`eyeBlinkLeft/Right`), sourires (`mouthSmileLeft/Right`) et sourcils (`browInnerUp`, `browDownLeft/Right`).
+* **Zéro Points sur le Visage** :
+  * `JarvisParticleCanvas` passe automatiquement en mode `auraOnly` pour afficher uniquement les anneaux HUD JARVIS rotatifs et les symboles latéraux autour du visage 3D réaliste.
+
+---
+
 ## [v2.4.1] — 2026-12-14
 
 ### 🎙️ Correctif Micro Universel (Safari & Chrome, Chat + Appel Direct)

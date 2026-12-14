@@ -100,8 +100,8 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
 
         const scene = new THREE.Scene();
 
-        const camera = new THREE.PerspectiveCamera(32, width / height, 0.05, 100);
-        camera.position.set(0, 0, 1.45);
+        const camera = new THREE.PerspectiveCamera(22, width / height, 0.05, 100);
+        camera.position.set(0, 0, 2.08);
 
         renderer = new THREE.WebGLRenderer({
           antialias: true,
@@ -120,27 +120,27 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
-        // === ÉCLAIRAGE STUDIO 3 POINTS CINÉMATIQUE ===
-        const hemiLight = new THREE.HemisphereLight(0xdceeff, 0x161b2e, 0.85);
+        // === ÉCLAIRAGE STUDIO PORTRAIT 85MM DOUX & NATUREL ===
+        const hemiLight = new THREE.HemisphereLight(0xf2f6ff, 0x262838, 1.45);
         scene.add(hemiLight);
 
-        // Key light douce chaude (visage naturel et lumineux)
-        const keyLight = new THREE.DirectionalLight(0xfff4e6, 2.15);
-        keyLight.position.set(1.6, 1.9, 2.6);
+        // Key light douce frontale (respecte les traits naturels sans ombre dure sous le nez)
+        const keyLight = new THREE.DirectionalLight(0xfff7ee, 1.35);
+        keyLight.position.set(0.9, 1.1, 3.2);
         scene.add(keyLight);
 
-        // Fill light froide équilibrée
-        const fillLight = new THREE.DirectionalLight(0xc8e4ff, 0.95);
-        fillLight.position.set(-2.2, 0.6, 1.8);
+        // Fill light douce opposée
+        const fillLight = new THREE.DirectionalLight(0xdceeff, 0.75);
+        fillLight.position.set(-1.6, 0.5, 2.4);
         scene.add(fillLight);
 
-        // Rim light arrière dynamique teintée par le thème/humeur JARVIS
-        const rimLight = new THREE.DirectionalLight(0x38bdf8, 2.5);
-        rimLight.position.set(-1.1, 1.4, -2.2);
+        // Rim light arrière subtile teintée par le thème/humeur JARVIS
+        const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.35);
+        rimLight.position.set(-1.4, 1.2, -2.4);
         scene.add(rimLight);
 
-        const rimLightRight = new THREE.DirectionalLight(0x818cf8, 1.4);
-        rimLightRight.position.set(1.8, 0.8, -1.8);
+        const rimLightRight = new THREE.DirectionalLight(0x818cf8, 0.95);
+        rimLightRight.position.set(1.8, 0.8, -2.0);
         scene.add(rimLightRight);
 
         // === CHARGEMENT DU .GLB ===
@@ -173,10 +173,16 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
         root.traverse((obj: any) => {
           if (obj.isMesh) {
             obj.frustumCulled = false;
+            const objName = String(obj.name || '');
+            if (/mouthcavity/i.test(objName)) {
+              obj.renderOrder = 1;
+            } else if (/novaface/i.test(objName)) {
+              obj.renderOrder = 2;
+            }
             if (obj.material) {
               const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
               for (const mat of mats) {
-                if ('envMapIntensity' in mat) mat.envMapIntensity = 0.9;
+                if ('envMapIntensity' in mat) mat.envMapIntensity = 0.85;
                 if (mat.map) mat.map.colorSpace = THREE.SRGBColorSpace;
               }
             }
@@ -290,8 +296,8 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
           const w = Math.max(1, container.clientWidth);
           const h = Math.max(1, container.clientHeight);
           camera.aspect = w / h;
-          // Reculer légèrement la caméra sur mobile portrait pour garder le cadrage parfait
-          camera.position.z = w / h < 0.85 ? 1.72 : 1.42;
+          // Objectif portrait 85mm (zéro déformation grand-angle)
+          camera.position.z = w / h < 0.85 ? 2.48 : 2.08;
           camera.updateProjectionMatrix();
           renderer.setSize(w, h);
         };
