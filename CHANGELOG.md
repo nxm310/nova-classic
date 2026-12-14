@@ -4,6 +4,17 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.3.5] — 2026-12-14
+
+### 🎙️ Particules Stables au Micro & Plein Écran Absolu
+* **Neutralisation de la Réaction Micro (`JarvisParticleCanvas.tsx`)** :
+  * Lorsque l'utilisateur parle au micro, les particules ne s'agitent plus (`targetVoiceIn = 0`) ; elles ne réagissent plus qu'à la voix de Nova (`metrics.output`).
+* **Plein Écran Natif + Commande Vocale (`ConversationModal.tsx`)** :
+  * Le bouton **Plein écran** (ou dire **« plein écran »** / **« mode cinéma »** à l'oral) masque 100 % des barres haut/bas et passe le navigateur en plein écran natif (`requestFullscreen`).
+  * Appuyer sur **Échap** (`Escape`) sort simultanément du plein écran navigateur et réaffiche les contrôles d'appel.
+
+---
+
 ## [v2.3.4] — 2026-12-14
 
 ### 🎬 Mode Cinéma Plein Écran Pur

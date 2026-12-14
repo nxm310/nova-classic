@@ -178,6 +178,27 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
   const moodResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevVisionActiveRef = useRef<boolean>(false);
 
+  const enterCinemaMode = () => {
+    setIsThemeMenuOpen(false);
+    setIsCinemaMode(true);
+    try {
+      const el = document.documentElement as any;
+      const req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (req && !document.fullscreenElement) {
+        Promise.resolve(req.call(el)).catch(() => {});
+      }
+    } catch {}
+  };
+
+  const exitCinemaMode = () => {
+    setIsCinemaMode(false);
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch {}
+  };
+
   useEffect(() => {
     if (!isOpen) return;
     setActiveMood(getBaseMoodForPreset(profile.presetId));
@@ -185,18 +206,51 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
       if (e.key === 'Escape') {
         e.preventDefault();
         setIsCinemaMode((prev) => {
-          if (prev) return false;
+          if (prev) {
+            try {
+              if (document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+              }
+            } catch {}
+            return false;
+          }
           onClose();
           return false;
         });
       }
     };
+    const handleFullscreenChange = () => {
+      const isFs = Boolean(
+        document.fullscreenElement || (document as any).webkitFullscreenElement
+      );
+      if (!isFs) {
+        setIsCinemaMode(false);
+      }
+    };
     window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
       if (moodResetTimerRef.current) clearTimeout(moodResetTimerRef.current);
     };
   }, [isOpen, onClose, profile.presetId]);
+
+  // Commande vocale directe "plein écran" / "mode cinéma" pour basculer sans toucher l'écran
+  useEffect(() => {
+    if (!isOpen || !liveTranscript) return;
+    const norm = liveTranscript
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (/\b(quitter|sortir|fermer)\b.*\b(plein ecran|mode cinema)\b/.test(norm)) {
+      exitCinemaMode();
+    } else if (/\b(plein ecran|mode cinema)\b/.test(norm)) {
+      enterCinemaMode();
+    }
+  }, [isOpen, liveTranscript]);
 
   // Quand Nova donne une réponse courte (<= 46 car., <= 8 mots), l'écrire directement avec les particules !
   useEffect(() => {
@@ -417,7 +471,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
         isCinemaMode ? 'p-0 cursor-none' : 'p-3.5 sm:p-5'
       }`}
       onDoubleClick={() => {
-        if (isCinemaMode) setIsCinemaMode(false);
+        if (isCinemaMode) exitCinemaMode();
       }}
       role="dialog"
       aria-modal="true"
@@ -626,15 +680,12 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
           {/* Bascule Mode Cinéma Plein Écran Pur (masque 100 % de l'interface, Échap pour sortir) */}
           <button
             type="button"
-            onClick={() => {
-              setIsThemeMenuOpen(false);
-              setIsCinemaMode(true);
-            }}
+            onClick={enterCinemaMode}
             className="p-2 rounded-xl border transition active:scale-95 flex items-center gap-1 text-xs bg-white/5 border-white/10 text-slate-300 hover:text-white hover:bg-white/10"
-            title="Mode Cinéma plein écran : masquer tout sauf les particules (Échap pour sortir)"
+            title="Plein écran absolu : masquer toute l'interface sauf les particules (Échap pour sortir)"
           >
             <Maximize2 className="w-4 h-4" />
-            <span className="hidden sm:inline text-[11px] font-medium">Cinéma</span>
+            <span className="hidden sm:inline text-[11px] font-medium">Plein écran</span>
           </button>
 
           {/* Partage d'écran / Vision (1 img/s) */}

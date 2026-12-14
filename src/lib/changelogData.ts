@@ -12,9 +12,26 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.3.4',
+    version: '2.3.5',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Particules Stables au Micro & Plein Écran Absolu (Bouton + Commande Vocale)',
+    highlights: [
+      {
+        category: '🎙️ Particules Calmes Pendant Ta Parole',
+        description:
+          "Lorsque tu parles au micro, les particules ne bougent plus et restent sereines — elles réagissent uniquement à la voix de Nova.",
+      },
+      {
+        category: '🖥️ Plein Écran Pur (Clic ou « Plein écran » à la Voix)',
+        description:
+          "En cliquant sur Plein écran ou en disant « Plein écran » / « Mode cinéma » à voix haute, l'écran passe en plein écran natif sans aucune barre haut/bas ni icône. Échap pour sortir.",
+      },
+    ],
+  },
+  {
+    version: '2.3.4',
+    date: '14 Décembre 2026',
     title: 'Mode Cinéma Plein Écran Pur (100 % Particules, Échap pour Sortir)',
     highlights: [
       {

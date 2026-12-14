@@ -457,10 +457,11 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
           state === 'speaking'
             ? Math.max(metrics.output.level, 0.22)
             : metrics.output.level;
-        const targetVoiceIn = isMutedRef.current ? 0 : metrics.input.level;
-        const targetBass = Math.max(metrics.output.bass, isMutedRef.current ? 0 : metrics.input.bass * 0.7);
-        const targetMid = Math.max(metrics.output.mid, isMutedRef.current ? 0 : metrics.input.mid * 0.7);
-        const targetTreble = Math.max(metrics.output.treble, isMutedRef.current ? 0 : metrics.input.treble * 0.65);
+        // Ne pas faire réagir/bouger les particules quand l'utilisateur parle au micro
+        const targetVoiceIn = 0;
+        const targetBass = metrics.output.bass;
+        const targetMid = metrics.output.mid;
+        const targetTreble = metrics.output.treble;
         const targetThinking =
           state === 'thinking' || state === 'connecting' || state === 'reconnecting' ? 1.0 : 0.0;
 
