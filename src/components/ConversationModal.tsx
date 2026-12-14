@@ -175,6 +175,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
   // Anti-spam / cooldown pour garder les apparitions de visuels vraiment subreptices et élégantes
   const lastTriggerAtRef = useRef<number>(0);
   const lastShapeIdRef = useRef<string>('');
+  const lastShortReplyShownRef = useRef<string>('');
   const moodResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevVisionActiveRef = useRef<boolean>(false);
 
@@ -192,6 +193,31 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
       if (moodResetTimerRef.current) clearTimeout(moodResetTimerRef.current);
     };
   }, [isOpen, onClose, profile.presetId]);
+
+  // Quand Nova donne une réponse courte (<= 46 car., <= 8 mots), l'écrire directement avec les particules !
+  useEffect(() => {
+    if (!isOpen) return;
+    const cleanReply = (lastReply || '').trim().replace(/\s+/g, ' ');
+    if (!cleanReply) {
+      lastShortReplyShownRef.current = '';
+      return;
+    }
+
+    const wordCount = cleanReply.split(' ').length;
+    if (cleanReply.length > 46 || wordCount > 8) return;
+    if (cleanReply === lastShortReplyShownRef.current) return;
+
+    // Court délai (280 ms) pour laisser le streaming vocal stabiliser la phrase courte (ou immédiat si fin de parole)
+    const delay = callState === 'speaking' ? 280 : 80;
+    const timer = setTimeout(() => {
+      lastShortReplyShownRef.current = cleanReply;
+      lastTriggerAtRef.current = performance.now();
+      lastShapeIdRef.current = `reply:${cleanReply}`;
+      particleRef.current?.triggerKeyword(cleanReply);
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [isOpen, lastReply, callState]);
 
   // Analyse temps réel des transcriptions (voix utilisateur + voix Nova) pour l'humeur & les visuels subreptices
   useEffect(() => {

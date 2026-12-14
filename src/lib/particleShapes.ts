@@ -1904,10 +1904,34 @@ export function extractFallbackKeyword(text: string): string | null {
 }
 
 /**
- * Transforme un mot-clé en typographie holographique 3D formée par les particules.
+ * Découpe une réponse courte (<= 48 car.) en 1 à 3 lignes équilibrées pour un rendu lisible en particules.
  */
-export function generateTextPoints(word: string, count: number): Float32Array {
-  const clean = (word || '').trim().toUpperCase().slice(0, 14);
+function wrapShortTextLines(text: string, maxCharsPerLine: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  if (text.length <= maxCharsPerLine) return [text];
+
+  const lines: string[] = [];
+  let current = '';
+  for (const w of words) {
+    const candidate = current ? `${current} ${w}` : w;
+    if (candidate.length <= maxCharsPerLine || !current) {
+      current = candidate;
+    } else {
+      lines.push(current);
+      current = w;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.slice(0, 3);
+}
+
+/**
+ * Transforme un mot-clé ou une réponse courte (jusqu'à ~48 caractères) en typographie holographique 3D
+ * multi-lignes formée par les particules.
+ */
+export function generateTextPoints(text: string, count: number): Float32Array {
+  const clean = (text || '').trim().replace(/\s+/g, ' ').toUpperCase().slice(0, 48);
   if (!clean || typeof document === 'undefined') {
     return build3DPlanet(count);
   }
@@ -1916,8 +1940,9 @@ export function generateTextPoints(word: string, count: number): Float32Array {
   const cached = shapePointCache.get(cacheKey);
   if (cached) return cached;
 
-  const width = 340;
-  const height = 112;
+  const isMultiWord = clean.length > 14;
+  const width = isMultiWord ? 520 : 380;
+  const height = isMultiWord ? 210 : 126;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -1929,17 +1954,26 @@ export function generateTextPoints(word: string, count: number): Float32Array {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  // Ajuster automatiquement la taille de police pour que le mot tienne confortablement dans le cadre
-  let fontSize = 64;
-  ctx.font = `900 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif`;
-  let measured = ctx.measureText(clean).width;
-  while (measured > width - 28 && fontSize > 26) {
-    fontSize -= 4;
-    ctx.font = `900 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif`;
-    measured = ctx.measureText(clean).width;
+  const lines = isMultiWord ? wrapShortTextLines(clean, 17) : [clean];
+  let fontSize = lines.length === 1 ? 66 : lines.length === 2 ? 48 : 38;
+
+  const fitsAll = (fs: number) => {
+    ctx.font = `900 ${fs}px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif`;
+    return lines.every((line) => ctx.measureText(line).width <= width - 36);
+  };
+
+  while (!fitsAll(fontSize) && fontSize > 22) {
+    fontSize -= 2;
   }
 
-  ctx.fillText(clean, width / 2, height / 2 + 2);
+  ctx.font = `900 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif`;
+  const lineHeight = fontSize * 1.18;
+  const totalHeight = lineHeight * lines.length;
+  const startY = height / 2 - totalHeight / 2 + lineHeight / 2;
+
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], width / 2, startY + i * lineHeight);
+  }
 
   const data = ctx.getImageData(0, 0, width, height).data;
   const coords: Array<[number, number]> = [];
@@ -1958,16 +1992,16 @@ export function generateTextPoints(word: string, count: number): Float32Array {
 
   const pts = new Float32Array(count * 3);
   const aspect = width / height;
+  const maxSpan = isMultiWord ? 1.56 : 1.42;
   for (let i = 0; i < count; i++) {
     const pick = coords[Math.floor(Math.random() * coords.length)];
-    // Largeur généreuse (~1.42) tout en respectant les proportions des lettres
-    const nx = ((pick[0] / width) * 2 - 1) * 1.42;
-    const ny = (1 - (pick[1] / height) * 2) * (1.42 / aspect);
+    const nx = ((pick[0] / width) * 2 - 1) * maxSpan;
+    const ny = (1 - (pick[1] / height) * 2) * (maxSpan / aspect);
     // Léger arc cylindrique holographique en Z
-    const nz = Math.cos(nx * 0.9) * 0.14 + (Math.random() - 0.5) * 0.06;
+    const nz = Math.cos(nx * 0.78) * 0.12 + (Math.random() - 0.5) * 0.025;
 
-    pts[i * 3] = nx + (Math.random() - 0.5) * 0.012;
-    pts[i * 3 + 1] = ny + (Math.random() - 0.5) * 0.012;
+    pts[i * 3] = nx + (Math.random() - 0.5) * 0.004;
+    pts[i * 3 + 1] = ny + (Math.random() - 0.5) * 0.004;
     pts[i * 3 + 2] = nz;
   }
 

@@ -12,9 +12,21 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.3.2',
+    version: '2.3.3',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Réponses Courtes Écrites Directement en Particules 3D',
+    highlights: [
+      {
+        category: '💬 Typographie Holographique Multi-Lignes',
+        description:
+          "Lorsque Nova répond par une phrase courte (jusqu'à 46 caractères / 8 mots), les particules écrivent automatiquement toute sa réponse en 3D sur 1 à 3 lignes centrées.",
+      },
+    ],
+  },
+  {
+    version: '2.3.2',
+    date: '14 Décembre 2026',
     title: 'Densité x2 (11 600 Particules) & Emojis 3D Haute Définition',
     highlights: [
       {

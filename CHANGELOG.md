@@ -4,6 +4,14 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.3.3] — 2026-12-14
+
+### 💬 Écriture Particulaire des Réponses Courtes
+* **Réponses Courtes de Nova en Particules 3D (`ConversationModal.tsx`, `particleShapes.ts`)** :
+  * Lorsque Nova prononce une réponse courte (≤ 46 caractères et ≤ 8 mots), le texte complet s'affiche automatiquement en typographie 3D lumineuse sur 1 à 3 lignes centrées (`generateTextPoints` multi-lignes 520×210 px).
+
+---
+
 ## [v2.3.2] — 2026-12-14
 
 ### ✨ Densité x2 (11 600 Particules) & Emojis 3D Affinés
