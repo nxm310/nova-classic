@@ -12,9 +12,21 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.3.0',
+    version: '2.3.1',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Correctif Connexion Live : Repli Automatique sur Voix Préconstruite',
+    highlights: [
+      {
+        category: '🔊 Correctif Code 1007 (Prompted Voices)',
+        description:
+          "Si la voix sélectionnée est une voix personnalisée/prompted refusée par Gemini 4 Live au démarrage (code 1007), bascule immédiate et sans erreur vers la voix préconstruite sûre (Aoede/Kore/Puck...).",
+      },
+    ],
+  },
+  {
+    version: '2.3.0',
+    date: '14 Décembre 2026',
     title: '16 Couleurs & Thèmes, 10 Expressions d’Humeur & Tous les Emojis 3D en Couleurs',
     highlights: [
       {

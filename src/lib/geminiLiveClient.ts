@@ -41,6 +41,16 @@ export interface LiveConnectOptions {
 const LIVE_MODEL = 'gemini-4-live';
 const SPEECH_RMS_THRESHOLD = 0.022;
 const SPEECH_END_DEBOUNCE_MS = 220;
+const SAFE_LIVE_PREBUILT_VOICES = new Set([
+  'Aoede',
+  'Kore',
+  'Puck',
+  'Fenrir',
+  'Charon',
+  'Zephyr',
+  'Leda',
+  'Orus',
+]);
 
 export class GeminiLiveManager {
   private session: any = null;
@@ -227,17 +237,24 @@ export class GeminiLiveManager {
     voiceConfig: any;
     usedCustomVoice: boolean;
     voiceLabel: string;
+    safeFallback: string;
   } {
-    const prebuiltFallback = profile.geminiVoice?.trim() || 'Aoede';
+    const requestedPrebuilt = profile.geminiVoice?.trim() || 'Aoede';
+    const safeFallback = SAFE_LIVE_PREBUILT_VOICES.has(requestedPrebuilt)
+      ? requestedPrebuilt
+      : 'Aoede';
+
     if (this.forcePrebuiltVoiceFallback) {
       return {
-        voiceConfig: { prebuiltVoiceConfig: { voiceName: prebuiltFallback } },
+        voiceConfig: { prebuiltVoiceConfig: { voiceName: safeFallback } },
         usedCustomVoice: false,
-        voiceLabel: prebuiltFallback,
+        voiceLabel: safeFallback,
+        safeFallback,
       };
     }
 
-    const requested = (profile.customGeminiVoice && profile.customGeminiVoice.trim()) || prebuiltFallback;
+    const hasCustomRequested = Boolean(profile.customGeminiVoice && profile.customGeminiVoice.trim());
+    const requested = (profile.customGeminiVoice && profile.customGeminiVoice.trim()) || requestedPrebuilt;
     const customVoices = storage.getCustomVoices();
     const matchedCustom = customVoices.find(
       (cv) =>
@@ -256,14 +273,16 @@ export class GeminiLiveManager {
         voiceConfig: { voice: resolvedId },
         usedCustomVoice: true,
         voiceLabel: matchedCustom?.name || resolvedId,
+        safeFallback,
       };
     }
 
     // Voix préconstruite Gemini (Aoede, Kore, Puck, Fenrir, Charon, ou l'une des 2000+ voix preset)
     return {
       voiceConfig: { prebuiltVoiceConfig: { voiceName: resolvedId } },
-      usedCustomVoice: false,
+      usedCustomVoice: hasCustomRequested || !SAFE_LIVE_PREBUILT_VOICES.has(resolvedId),
       voiceLabel: resolvedId,
+      safeFallback,
     };
   }
 
@@ -273,7 +292,7 @@ export class GeminiLiveManager {
     this.sessionReady = false;
 
     const { apiKey, profile, memories, recentMessages } = this.options;
-    const { voiceConfig, usedCustomVoice } = this.resolveLiveVoiceConfig(profile);
+    const { voiceConfig, usedCustomVoice, safeFallback } = this.resolveLiveVoiceConfig(profile);
 
     try {
       const genai = await import('@google/genai');
@@ -353,18 +372,22 @@ export class GeminiLiveManager {
             this.sessionReady = false;
             this.session = null;
 
-            // Si une voix personnalisée AI Studio (ex: Voice Design) est rejetée par gemini-4-live au démarrage,
-            // basculer automatiquement et sans friction vers la voix préconstruite choisie !
+            // Pendant le handshake initial, laisser le bloc catch de ai.live.connect gérer la bascule proprement
+            if (this.isConnecting) {
+              return;
+            }
+
+            // Si une voix personnalisée / prompted est rejetée par gemini-4-live,
+            // basculer automatiquement et sans friction vers la voix préconstruite sûre !
             if (
-              usedCustomVoice &&
-              !this.hasCompletedAnyTurn &&
               !this.forcePrebuiltVoiceFallback &&
-              (code === 1007 || code === 1008 || /voice|invalid|unsupported/i.test(reason))
+              (usedCustomVoice || /voice|prompted|invalid|unsupported/i.test(reason)) &&
+              !this.hasCompletedAnyTurn &&
+              (code === 1007 || code === 1008 || /voice|prompted|invalid|unsupported/i.test(reason))
             ) {
               this.forcePrebuiltVoiceFallback = true;
-              const fallbackVoice = profile.geminiVoice || 'Aoede';
               this.options?.callbacks.onNotice?.(
-                `Voix personnalisée non compatible Live — bascule automatique sur ${fallbackVoice}.`
+                `Voix non compatible Live — bascule automatique sur ${safeFallback}.`
               );
               this.scheduleReconnect(150);
               return;
@@ -436,12 +459,21 @@ export class GeminiLiveManager {
       }
     } catch (err: any) {
       this.isConnecting = false;
-      // Si la voix personnalisée AI Studio a fait rejeter le handshake setup, basculer automatiquement sur la voix préconstruite
-      if (usedCustomVoice && !this.forcePrebuiltVoiceFallback && this.isActive) {
+      const errMsg = String(err?.message || '');
+      // Si une voix personnalisée / prompted a fait rejeter le handshake setup (code 1007),
+      // annuler tout timer résiduel et basculer immédiatement sur la voix préconstruite sûre.
+      if (
+        !this.forcePrebuiltVoiceFallback &&
+        this.isActive &&
+        (usedCustomVoice || /voice|prompted|1007|unsupported/i.test(errMsg))
+      ) {
+        if (this.reconnectTimer) {
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = null;
+        }
         this.forcePrebuiltVoiceFallback = true;
-        const fallbackVoice = profile.geminiVoice || 'Aoede';
         this.options?.callbacks.onNotice?.(
-          `Voix personnalisée non compatible Live — bascule automatique sur ${fallbackVoice}.`
+          `Voix non compatible Live — bascule automatique sur ${safeFallback}.`
         );
         return this.openLiveWebSocket(isReconnect);
       }

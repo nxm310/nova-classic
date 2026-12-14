@@ -4,6 +4,14 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.3.1] — 2026-12-14
+
+### 🔊 Correctif Connexion Gemini 4 Live (`Prompted voices not supported`)
+* **Repli Automatique Garanti (`geminiLiveClient.ts`)** :
+  * Détection universelle des voix personnalisées ou *prompted* refusées par `gemini-4-live` lors du handshake WebSocket (code `1007`), avec suppression du conflit `onclose`/`catch` et bascule immédiate vers une voix préconstruite sûre (`Aoede`, `Kore`, `Puck`, `Fenrir`, `Charon`, `Zephyr`, `Leda`, `Orus`).
+
+---
+
 ## [v2.3.0] — 2026-12-14
 
 ### 🌈 16 Thèmes Couleurs, 10 Expressions d'Humeur & Tous les Emojis 3D en Vraies Couleurs
