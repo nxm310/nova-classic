@@ -12,9 +12,41 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
+    version: '2.0.0',
+    date: '14 Décembre 2026',
+    isLatest: true,
+    title: 'Refonte Ultra-Faible Latence : Gemini 4 Live PCM Natif & TTS Streamé',
+    highlights: [
+      {
+        category: '⚡ Appel Direct sur Gemini 4 Live (~300–500 ms)',
+        description:
+          "Remplacement complet de l'ancien pipeline en cascade (Web Speech + REST + WAV) par un canal WebSocket bidirectionnel natif gemini-4-live : latence divisée par 8 à 10, VAD rapide (350 ms) et interruption vocale instantanée (barge-in).",
+      },
+      {
+        category: '🎙️ Moteur Audio PCM Temps Réel (AudioWorklet)',
+        description:
+          "Capture micro continue 16 kHz en paquets de 40 ms avec annulation d'écho (AEC) et lecture Web Audio 24 kHz sans coupure dès le 1er paquet reçu — zéro attente de fichier WAV.",
+      },
+      {
+        category: '🛡️ Mode Anti-Écho 1 Clic (Haut-Parleur iPhone & Mac)',
+        description:
+          "Bascule instantanée entre Full-duplex (écouteurs) et Anti-écho (pause micro automatique pendant la parole de Nova sur haut-parleur) sans couper l'appel.",
+      },
+      {
+        category: '🚀 Chat Gemini 4 Hydrogen & TTS Streamé Phrase par Phrase',
+        description:
+          "Migration vers l'API Interactions (gemini-4-hydrogen, gemini-3.5-flash-lite, gemini-4-neon) et synthèse vocale gemini-3.8-flash-lite-tts en streaming PCM audio/l16 démarrant dès la 1re phrase générée.",
+      },
+      {
+        category: '📊 Compteur de Latence Réelle (ms) & Résilience Live',
+        description:
+          "Affichage en direct du délai TTFA / TTFT en millisecondes, vision écran 1 img/s en appel, compression de contexte et reprise transparente de session.",
+      },
+    ],
+  },
+  {
     version: '1.2.1',
     date: '01 Novembre 2026',
-    isLatest: true,
     title: 'Ergonomie & Accessibilité : Démarrage Instantané et Badge Non-Intrusif',
     highlights: [
       {

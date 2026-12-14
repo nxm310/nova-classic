@@ -4,6 +4,25 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.0.0] — 2026-12-14
+
+### ⚡ Refonte Moteur Ultra-Faible Latence : Gemini 4 Live PCM Natif & TTS Streamé
+* **Appel Direct Natif `gemini-4-live` (WebSocket Audio-à-Audio)** :
+  * Abandon de l'ancien pipeline en cascade (Web Speech API + 1300 ms silence + LLM complet + WAV complet = 4 à 7 s).
+  * Connexion WebSocket bidirectionnelle directe via `@google/genai` `3.9.0` (`v1beta`), mode rapide `MINIMAL`, VAD réactif (`350 ms`), interruption vocale instantanée (*barge-in*), transcriptions entrée/sortie temps réel, recherche Google et flux vision écran léger (1 img/s).
+  * Résilience longue session : compression glissante (`contextWindowCompression`), reprise automatique (`sessionResumption`), gestion `GoAway` et repli transparent vers la voix préconstruite choisie si une voix personnalisée AI Studio n'est pas compatible Live.
+* **Moteur Web Audio PCM Temps Réel (`src/lib/pcmAudioEngine.ts`)** :
+  * Capture micro 16 kHz mono par paquets de 40 ms via `AudioWorklet` inline (compatible GitHub Pages `basePath` + repli `ScriptProcessor`) avec `echoCancellation`, `noiseSuppression` et `autoGainControl`.
+  * Lecture Web Audio 24 kHz PCM gapless dès réception du tout premier paquet audio (~15 ms).
+  * Bouton **Anti-écho 1 clic** dans l'interface d'appel pour les sessions sur haut-parleur iPhone/Mac sans écouteurs.
+* **Chat Écrit & Documents Modernisés (Interactions API + TTS Streamé)** :
+  * Passage à la gamme moderne `gemini-4-hydrogen` (défaut rapide, `thinking_level: low`), `gemini-3.5-flash-lite` (`thinking_level: minimal`) et `gemini-4-neon` (qualité avancée).
+  * File vocale streamée phrase par phrase (`src/lib/streamingSpeechQueue.ts`) via `gemini-3.8-flash-lite-tts` (`stream: true`, PCM `audio/l16` 24 kHz) : la voix démarre dès la 1re phrase générée au lieu d'attendre la fin complète du texte et du fichier WAV.
+* **Mesure Objective de Latence en Direct (ms)** :
+  * Badge temps réel **TTFA** (Time-to-First-Audio) dans l'en-tête de l'Appel Direct, compteur dans l'en-tête principal et pastilles **TTFT / TTFA** sous chaque réponse.
+
+---
+
 ## [v1.2.1] — 2026-11-01
 
 ### 🔓 Ergonomie & Accessibilité : Démarrage Sans Blocage & Badge Non-Intrusif

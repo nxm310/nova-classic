@@ -18,6 +18,8 @@ import { UpdateModal, UpdateInfoData } from '@/components/UpdateModal';
 import { TelemetryWidget } from '@/components/TelemetryWidget';
 import { visionManager } from '@/lib/vision';
 import { geminiClient } from '@/lib/geminiClient';
+import { geminiLiveManager, GeminiLiveManager } from '@/lib/geminiLiveClient';
+import { streamingSpeechQueue } from '@/lib/streamingSpeechQueue';
 import { parseDocumentFile, ExtractedDocument } from '@/lib/documentReader';
 import {
   Settings,
@@ -78,44 +80,58 @@ export default function NovaClassicApp() {
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfoData | null>(null);
 
-  // États pour le Mode Appel Mains-Libres continu
+  // États pour le Mode Appel Direct (Gemini 4 Live WebSocket PCM)
   const [isCallModalOpen, setIsCallModalOpen] = useState(false);
-  const [callState, setCallState] = useState<LiveCallState>('listening');
+  const [callState, setCallState] = useState<LiveCallState>('idle');
   const [liveTranscript, setLiveTranscript] = useState('');
   const [lastReply, setLastReply] = useState('');
   const [isCallMuted, setIsCallMuted] = useState<boolean>(false);
-  const isCallMutedRef = useRef(false);
+  const [isAntiEcho, setIsAntiEcho] = useState<boolean>(false);
+  const [liveLatencyMs, setLiveLatencyMs] = useState<number | null>(null);
+  const [lastMeasuredLatency, setLastMeasuredLatency] = useState<{ label: string; ms: number } | null>(null);
+  const [liveAudioLevels, setLiveAudioLevels] = useState<{ input: number; output: number }>({
+    input: 0,
+    output: 0,
+  });
+  const [liveNotice, setLiveNotice] = useState<string | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const messagesRef = useRef(messages);
   const recognitionRef = useRef<any>(null);
-  const continuousRecognizerRef = useRef<any>(null);
-  const isCallActiveRef = useRef(false);
+  const visionIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isAntiEchoRef = useRef(false);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const savedMute = localStorage.getItem('nova_classic_call_muted') === 'true';
-      setIsCallMuted(savedMute);
-      isCallMutedRef.current = savedMute;
-    }
-  }, []);
+  const showLiveNotice = (msg: string) => {
+    setLiveNotice(msg);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setLiveNotice(null), 4500);
+  };
 
   const handleToggleCallMute = () => {
     setIsCallMuted((prev) => {
       const next = !prev;
-      isCallMutedRef.current = next;
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('nova_classic_call_muted', String(next));
-      }
-      if (next) {
-        audioManager.stopAll();
-        setIsPlayingAudio(false);
-        setPlayingMessageId(null);
-        if (isCallActiveRef.current && callState === 'speaking') {
-          setCallState('listening');
-          continuousRecognizerRef.current?.start();
-        }
-      }
+      geminiLiveManager.setMuted(next);
+      return next;
+    });
+  };
+
+  const handleToggleAntiEcho = () => {
+    setIsAntiEcho((prev) => {
+      const next = !prev;
+      isAntiEchoRef.current = next;
+      geminiLiveManager.setAntiEcho(next);
+      setProfile((curr) => {
+        const updated = { ...curr, antiEcho: next };
+        storage.saveProfile(updated);
+        return updated;
+      });
+      showLiveNotice(
+        next
+          ? 'Mode Anti-écho activé : micro en pause pendant la parole de Nova.'
+          : 'Mode Full-duplex activé : vous pouvez interrompre Nova à tout moment.'
+      );
       return next;
     });
   };
@@ -126,9 +142,14 @@ export default function NovaClassicApp() {
     const loadedMemories = storage.getMemories();
 
     setProfile(loadedProfile);
+    setIsAntiEcho(Boolean(loadedProfile.antiEcho));
+    isAntiEchoRef.current = Boolean(loadedProfile.antiEcho);
     setMessages(loadedMessages);
     messagesRef.current = loadedMessages;
     setMemories(loadedMemories);
+
+    // Précharger le SDK @google/genai en arrière-plan pour un démarrage Live instantané
+    GeminiLiveManager.preloadSdk();
 
     // Vérification discrète de version sans pop-up intrusif au démarrage
     if (typeof window !== 'undefined') {
@@ -137,7 +158,44 @@ export default function NovaClassicApp() {
         setHasNewVersion(true);
       }
     }
+
+    return () => {
+      geminiLiveManager.stop();
+      streamingSpeechQueue.stop();
+      if (visionIntervalRef.current) clearInterval(visionIntervalRef.current);
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
   }, []);
+
+  // Flux vidéo léger (1 image/seconde) envoyé à Gemini 4 Live uniquement quand Appel Direct + Vision sont actifs
+  useEffect(() => {
+    if (visionIntervalRef.current) {
+      clearInterval(visionIntervalRef.current);
+      visionIntervalRef.current = null;
+    }
+
+    if (isCallModalOpen && isVisionActive) {
+      // Envoyer une première frame immédiatement
+      const initialFrame = visionManager.captureFrameBase64();
+      if (initialFrame) {
+        geminiLiveManager.sendVideoFrame(initialFrame);
+      }
+      visionIntervalRef.current = setInterval(() => {
+        if (!geminiLiveManager.getIsActive()) return;
+        const frame = visionManager.captureFrameBase64();
+        if (frame) {
+          geminiLiveManager.sendVideoFrame(frame);
+        }
+      }, 1000);
+    }
+
+    return () => {
+      if (visionIntervalRef.current) {
+        clearInterval(visionIntervalRef.current);
+        visionIntervalRef.current = null;
+      }
+    };
+  }, [isCallModalOpen, isVisionActive]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -205,51 +263,51 @@ export default function NovaClassicApp() {
   ) => {
     try {
       if (!text || !text.trim()) {
-        if (onEndCallback) onEndCallback();
+        onEndCallback?.();
         return;
       }
+
+      const apiKey = storage.getApiKey();
+      const voiceToUse =
+        (profile.customGeminiVoice && profile.customGeminiVoice.trim()) ||
+        profile.geminiVoice ||
+        'Aoede';
+      const customList = storage.getCustomVoices();
+      const customVoiceObj = customList.find(
+        (cv) =>
+          cv.id.toLowerCase() === voiceToUse.toLowerCase() ||
+          cv.name.toLowerCase() === voiceToUse.toLowerCase()
+      );
 
       setIsPlayingAudio(true);
       if (messageId) setPlayingMessageId(messageId);
 
-      const apiKey = storage.getApiKey();
-      const voiceToUse = (profile.customGeminiVoice && profile.customGeminiVoice.trim()) || profile.geminiVoice || 'Aoede';
-      const customList = storage.getCustomVoices();
-      const customVoiceObj = customList.find(
-        (cv) => cv.id.toLowerCase() === voiceToUse.toLowerCase() || cv.name.toLowerCase() === voiceToUse.toLowerCase()
-      );
-
-      const audioUrl = await geminiClient.generateSpeech({
+      await streamingSpeechQueue.speakNow({
         text,
         voice: voiceToUse,
         apiKey,
         style: customVoiceObj?.description,
+        robotEffect: profile.robotEffect,
+        callbacks: {
+          onStart: () => {
+            setIsPlayingAudio(true);
+            if (messageId) setPlayingMessageId(messageId);
+          },
+          onFirstAudio: (ttfaMs) => {
+            setLastMeasuredLatency({ label: 'TTS', ms: ttfaMs });
+          },
+          onEnd: () => {
+            setIsPlayingAudio(false);
+            setPlayingMessageId(null);
+            onEndCallback?.();
+          },
+        },
       });
-
-      audioManager.playAudioStream(
-        audioUrl,
-        () => {
-          setIsPlayingAudio(true);
-          if (messageId) setPlayingMessageId(messageId);
-        },
-        () => {
-          setIsPlayingAudio(false);
-          setPlayingMessageId(null);
-          if (onEndCallback) onEndCallback();
-        },
-        (err) => {
-          console.warn('[Page] Erreur lecture audio stream:', err);
-          setIsPlayingAudio(false);
-          setPlayingMessageId(null);
-          if (onEndCallback) onEndCallback();
-        },
-        { robotEffect: profile.robotEffect }
-      );
     } catch (err) {
-      console.warn('Erreur lors de la génération/lecture audio:', err);
+      console.warn('Erreur lors de la lecture vocale streamée:', err);
       setIsPlayingAudio(false);
       setPlayingMessageId(null);
-      if (onEndCallback) onEndCallback();
+      onEndCallback?.();
     }
   };
 
@@ -287,7 +345,11 @@ export default function NovaClassicApp() {
     const rawText = (textToSend || inputText).trim();
     if ((!rawText && !attachedDoc) || isLoading) return;
 
-    // Déverrouiller le canal audio sur l'interaction utilisateur (crucial pour iOS Safari)
+    // Déverrouiller immédiatement le pipeline Web Audio PCM sur le geste utilisateur (indispensable iOS Safari)
+    const requestStartedAt = performance.now();
+    if (profile.autoPlayVoice) {
+      streamingSpeechQueue.prime(profile.robotEffect).catch(() => {});
+    }
     audioManager.unlock().catch(() => {});
 
     if (!textToSend) setInputText('');
@@ -352,6 +414,53 @@ ${promptText}`;
       });
 
       const assistantMessageId = 'msg_' + Date.now() + '_a';
+      let measuredTtftMs: number | undefined;
+      let measuredTtfaMs: number | undefined;
+
+      // Si la voix auto est activée, on ouvre la file TTS PCM AVANT le stream texte
+      // pour que la 1re phrase soit lue à voix haute dès qu'elle sort de Gemini !
+      const shouldStreamVoice = Boolean(profile.autoPlayVoice && apiKey?.trim());
+      if (shouldStreamVoice) {
+        const voiceToUse =
+          (profile.customGeminiVoice && profile.customGeminiVoice.trim()) ||
+          profile.geminiVoice ||
+          'Aoede';
+        const customList = storage.getCustomVoices();
+        const customVoiceObj = customList.find(
+          (cv) =>
+            cv.id.toLowerCase() === voiceToUse.toLowerCase() ||
+            cv.name.toLowerCase() === voiceToUse.toLowerCase()
+        );
+
+        streamingSpeechQueue.startSession({
+          voice: voiceToUse,
+          apiKey: apiKey || '',
+          style: customVoiceObj?.description,
+          robotEffect: profile.robotEffect,
+          startedAt: requestStartedAt,
+          callbacks: {
+            onStart: () => {
+              setIsPlayingAudio(true);
+              setPlayingMessageId(assistantMessageId);
+            },
+            onFirstAudio: (ttfaMs) => {
+              measuredTtfaMs = ttfaMs;
+              setLastMeasuredLatency({ label: 'Audio', ms: ttfaMs });
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMessageId
+                    ? { ...m, latency: { ...m.latency, ttfaMs, mode: 'chat' } }
+                    : m
+                )
+              );
+            },
+            onEnd: () => {
+              setIsPlayingAudio(false);
+              setPlayingMessageId(null);
+            },
+          },
+        });
+      }
 
       const botReply = await geminiClient.sendMessage({
         messages: formattedHistory,
@@ -359,12 +468,29 @@ ${promptText}`;
         apiKey: apiKey || '',
         memories,
         imageBase64,
+        onFirstToken: (ttftMs) => {
+          measuredTtftMs = ttftMs;
+          setLastMeasuredLatency({ label: 'TTFT', ms: ttftMs });
+        },
+        onSentence: shouldStreamVoice
+          ? (sentence) => {
+              streamingSpeechQueue.enqueueSentence(sentence);
+            }
+          : undefined,
         onChunk: (streamedText) => {
           setIsLoading(false);
           setMessages((prev) => {
             const last = prev[prev.length - 1];
             if (last && last.id === assistantMessageId) {
-              return prev.map((m) => (m.id === assistantMessageId ? { ...m, content: streamedText } : m));
+              return prev.map((m) =>
+                m.id === assistantMessageId
+                  ? {
+                      ...m,
+                      content: streamedText,
+                      latency: { ttftMs: measuredTtftMs, ttfaMs: measuredTtfaMs, mode: 'chat' },
+                    }
+                  : m
+              );
             } else {
               return [
                 ...prev,
@@ -373,6 +499,7 @@ ${promptText}`;
                   role: 'assistant',
                   content: streamedText,
                   timestamp: Date.now(),
+                  latency: { ttftMs: measuredTtftMs, ttfaMs: measuredTtfaMs, mode: 'chat' },
                 },
               ];
             }
@@ -387,19 +514,17 @@ ${promptText}`;
         role: 'assistant',
         content: displayReply,
         timestamp: Date.now(),
+        latency: {
+          ttftMs: measuredTtftMs,
+          ttfaMs: measuredTtfaMs,
+          mode: 'chat',
+        },
       };
 
       const finalHistory = [...newHistory, botMessage];
       updateMessages(finalHistory);
       messagesRef.current = finalHistory;
       setLastReply(displayReply);
-
-      if (profile.autoPlayVoice) {
-        const speechText = cleanTextForSpeech(displayReply);
-        if (speechText) {
-          playSpeech(speechText, botMessage.id);
-        }
-      }
     } catch (err: any) {
       console.error('Erreur chat:', err);
       const errorMessage: ChatMessage = {
@@ -425,6 +550,7 @@ ${promptText}`;
       return;
     }
 
+    streamingSpeechQueue.stop();
     audioManager.stopAll();
     setIsPlayingAudio(false);
     setPlayingMessageId(null);
@@ -462,191 +588,103 @@ ${promptText}`;
     }
   };
 
-  // --- Mode Appel Mains-Libres Continu (DirectLive) ---
-  const startHandsFreeCall = () => {
-    // Déverrouiller le contexte audio dès le tap (crucial pour iOS)
-    audioManager.unlock().catch(() => {});
-
-    // S'assurer que le mode muet n'est pas activé par défaut au démarrage d'un appel
-    setIsCallMuted(false);
-    isCallMutedRef.current = false;
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('nova_classic_call_muted', 'false');
-    }
-
-    setIsCallModalOpen(true);
-    isCallActiveRef.current = true;
-    setCallState('listening');
-    audioManager.playListeningCue();
-    setLiveTranscript('');
-
+  // --- Mode Appel Direct Temps Réel (Gemini 4 Live WebSocket PCM) ---
+  const launchLiveSession = () => {
+    streamingSpeechQueue.stop();
     audioManager.stopAll();
     setIsPlayingAudio(false);
     setPlayingMessageId(null);
+    setIsCallMuted(false);
+    setLiveTranscript('');
+    setLiveError(null);
+    setLiveNotice(null);
+    setCallState('connecting');
 
-    const continuousRec = audioManager.createContinuousSpeechRecognizer({
-      onInterim: (interimText) => {
-        setLiveTranscript(interimText);
+    const apiKey = storage.getApiKey();
+
+    void geminiLiveManager.connect({
+      apiKey,
+      profile,
+      memories,
+      recentMessages: messagesRef.current,
+      antiEcho: isAntiEchoRef.current,
+      isMuted: false,
+      callbacks: {
+        onStateChange: (nextState) => {
+          setCallState(nextState);
+        },
+        onInputTranscript: (text) => {
+          setLiveTranscript(text);
+        },
+        onOutputTranscript: (text) => {
+          setLastReply(text);
+        },
+        onLatencyMeasure: (ttfaMs) => {
+          setLiveLatencyMs(ttfaMs);
+          setLastMeasuredLatency({ label: 'Live', ms: ttfaMs });
+        },
+        onAudioLevel: (input, output) => {
+          setLiveAudioLevels({ input, output });
+        },
+        onNotice: (msg) => {
+          showLiveNotice(msg);
+        },
+        onError: (errMsg) => {
+          setLiveError(errMsg);
+        },
+        onTurnComplete: (userText, assistantText, latencyMs) => {
+          const additions: ChatMessage[] = [];
+          const now = Date.now();
+          if (userText) {
+            additions.push({
+              id: `msg_${now}_lu`,
+              role: 'user',
+              content: userText,
+              timestamp: now,
+            });
+          }
+          if (assistantText) {
+            additions.push({
+              id: `msg_${now + 1}_la`,
+              role: 'assistant',
+              content: assistantText,
+              timestamp: now + 1,
+              latency: latencyMs != null ? { ttfaMs: latencyMs, mode: 'live' } : { mode: 'live' },
+            });
+          }
+          if (additions.length > 0) {
+            const updatedHistory = [...messagesRef.current, ...additions];
+            updateMessages(updatedHistory);
+          }
+        },
       },
-      onFinalSilence: async (finalText) => {
-        if (!finalText.trim() || !isCallActiveRef.current) return;
-        setLiveTranscript(finalText);
-        setCallState('thinking');
-        audioManager.playThinkingCue();
-        continuousRecognizerRef.current?.pause();
-        await handleLiveMessage(finalText.trim());
-      },
-      onError: (err) => {
-        console.warn('[Mode Appel] Erreur reconnaissance:', err);
-      },
-      silenceMs: 1300,
     });
+  };
 
-    if (continuousRec) {
-      continuousRecognizerRef.current = continuousRec;
-      continuousRec.start();
-    }
+  const startHandsFreeCall = () => {
+    setIsCallModalOpen(true);
+    launchLiveSession();
   };
 
   const stopHandsFreeCall = () => {
-    isCallActiveRef.current = false;
     setIsCallModalOpen(false);
-    if (continuousRecognizerRef.current) {
-      continuousRecognizerRef.current.stop();
-      continuousRecognizerRef.current = null;
-    }
+    setCallState('idle');
+    setLiveError(null);
+    setLiveNotice(null);
+    setLiveAudioLevels({ input: 0, output: 0 });
+    geminiLiveManager.stop();
+    streamingSpeechQueue.stop();
     audioManager.stopAll();
     setIsPlayingAudio(false);
     setPlayingMessageId(null);
   };
 
   const handleInterruptCall = () => {
-    audioManager.stopAll();
-    setIsPlayingAudio(false);
-    setPlayingMessageId(null);
-    if (isCallActiveRef.current) {
-      setCallState('listening');
-      continuousRecognizerRef.current?.start();
-    }
+    geminiLiveManager.interruptPlayback();
   };
 
-  const handleSendCallText = async (text: string) => {
-    if (!text.trim() || !isCallActiveRef.current) return;
-    setCallState('thinking');
-    continuousRecognizerRef.current?.pause();
-    await handleLiveMessage(text.trim());
-  };
-
-  const handleLiveMessage = async (text: string) => {
-    const userMessage: ChatMessage = {
-      id: 'msg_' + Date.now() + '_u',
-      role: 'user',
-      content: text,
-      timestamp: Date.now(),
-    };
-
-    const newHistory = [...messagesRef.current, userMessage];
-    updateMessages(newHistory);
-
-    let imageBase64: string | undefined = undefined;
-    if (isVisionActive) {
-      imageBase64 = visionManager.captureFrameBase64() || undefined;
-    }
-
-    try {
-      const apiKey = storage.getApiKey();
-      const formattedHistory = newHistory.map((m) => ({
-        role: m.role as 'user' | 'assistant',
-        content: m.content,
-      }));
-
-      const assistantMessageId = 'msg_' + Date.now() + '_a';
-
-      const botReply = await geminiClient.sendMessage({
-        messages: formattedHistory,
-        profile,
-        apiKey: apiKey || '',
-        memories,
-        imageBase64,
-        onChunk: (streamedText) => {
-          setIsLoading(false);
-          setMessages((prev) => {
-            const last = prev[prev.length - 1];
-            if (last && last.id === assistantMessageId) {
-              return prev.map((m) => (m.id === assistantMessageId ? { ...m, content: streamedText } : m));
-            } else {
-              return [
-                ...prev,
-                {
-                  id: assistantMessageId,
-                  role: 'assistant',
-                  content: streamedText,
-                  timestamp: Date.now(),
-                },
-              ];
-            }
-          });
-        },
-      });
-
-      const displayReply = botReply.trim();
-
-      const botMessage: ChatMessage = {
-        id: assistantMessageId,
-        role: 'assistant',
-        content: displayReply,
-        timestamp: Date.now(),
-      };
-
-      const finalHistory = [...newHistory, botMessage];
-      updateMessages(finalHistory);
-      messagesRef.current = finalHistory;
-      setLastReply(displayReply);
-
-      if (!isCallActiveRef.current) return;
-
-      if (!isCallMutedRef.current) {
-        setCallState('speaking');
-        const speechText = cleanTextForSpeech(displayReply);
-        if (speechText) {
-          playSpeech(speechText, botMessage.id, () => {
-            if (isCallActiveRef.current) {
-              setCallState('listening');
-              audioManager.playListeningCue();
-              // Laisser 150ms à iOS pour libérer le hardware audio avant de relancer le micro
-              setTimeout(() => {
-                if (isCallActiveRef.current) {
-                  continuousRecognizerRef.current?.start();
-                }
-              }, 150);
-            }
-          });
-        } else {
-          setCallState('listening');
-          audioManager.playListeningCue();
-          setTimeout(() => {
-            if (isCallActiveRef.current) {
-              continuousRecognizerRef.current?.start();
-            }
-          }, 100);
-        }
-      } else {
-        setCallState('listening');
-        audioManager.playListeningCue();
-        continuousRecognizerRef.current?.start();
-      }
-    } catch (err: any) {
-      console.error('Erreur live call:', err);
-      if (isCallActiveRef.current) {
-        setCallState('listening');
-        audioManager.playListeningCue();
-        setTimeout(() => {
-          if (isCallActiveRef.current) {
-            continuousRecognizerRef.current?.start();
-          }
-        }, 150);
-      }
-    }
+  const handleSendCallText = (text: string) => {
+    geminiLiveManager.sendText(text);
   };
 
   const currentPreset = PERSONALITY_PRESETS.find((p) => p.id === profile.presetId);
@@ -714,8 +752,25 @@ ${promptText}`;
             </div>
           </div>
 
-          {/* Visualiseur & Télémétrie */}
+          {/* Visualiseur, Latence & Télémétrie */}
           <div className="flex items-center gap-2 shrink-0">
+            {lastMeasuredLatency && (
+              <div
+                className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-mono font-bold ${
+                  lastMeasuredLatency.ms < 700
+                    ? 'bg-emerald-950/60 border-emerald-500/30 text-emerald-300'
+                    : lastMeasuredLatency.ms < 1400
+                    ? 'bg-cyan-950/60 border-cyan-500/30 text-cyan-300'
+                    : 'bg-amber-950/60 border-amber-500/30 text-amber-300'
+                }`}
+                title="Dernière latence mesurée en temps réel"
+              >
+                <Zap className="w-3 h-3" />
+                <span>
+                  {lastMeasuredLatency.label} {lastMeasuredLatency.ms} ms
+                </span>
+              </div>
+            )}
             <AudioVisualizer isPlaying={isPlayingAudio} isListening={isRecording} />
             <TelemetryWidget />
           </div>
@@ -853,13 +908,13 @@ ${promptText}`;
 
                 {/* Badges fonctionnels */}
                 <div className="flex flex-wrap items-center justify-center gap-2 max-w-xl">
-                  <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] text-slate-300 shadow-sm">
-                    <Zap className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                    <span>Gemini 3.8 Flash TTS</span>
+                  <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900/90 border border-emerald-500/30 text-[11px] text-emerald-200 shadow-sm">
+                    <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>Gemini 4 Live (~300–500 ms)</span>
                   </div>
                   <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] text-slate-300 shadow-sm">
-                    <Mic className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    <span>Appel DirectLive Mains-Libres</span>
+                    <Mic className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    <span>PCM Bidirectionnel & Anti-Écho</span>
                   </div>
                   <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] text-slate-300 shadow-sm">
                     <BookOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -867,7 +922,7 @@ ${promptText}`;
                   </div>
                   <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] text-slate-300 shadow-sm">
                     <Sparkles className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-                    <span>Voix Google AI Studio</span>
+                    <span>TTS Streamé Temps Réel</span>
                   </div>
                 </div>
 
@@ -989,13 +1044,37 @@ ${promptText}`;
                         </div>
 
                         {/* Actions sous la bulle */}
-                        <div className="flex items-center gap-1.5 mt-1 px-1 text-[11px] text-slate-500">
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1 px-1 text-[11px] text-slate-500">
                           <span>
                             {new Date(message.timestamp).toLocaleTimeString('fr-FR', {
                               hour: '2-digit',
                               minute: '2-digit',
                             })}
                           </span>
+
+                          {!isUser && message.latency && (message.latency.ttftMs != null || message.latency.ttfaMs != null) && (
+                            <>
+                              <span>·</span>
+                              <span
+                                className={`font-mono text-[10px] px-1.5 py-0.2 rounded border ${
+                                  (message.latency.ttfaMs ?? message.latency.ttftMs ?? 9999) < 700
+                                    ? 'bg-emerald-950/50 border-emerald-500/30 text-emerald-300'
+                                    : 'bg-slate-900 border-slate-700/80 text-cyan-300'
+                                }`}
+                                title="Latence mesurée (TTFT = premier texte, TTFA = premier son)"
+                              >
+                                ⚡
+                                {message.latency.mode === 'live' && message.latency.ttfaMs != null
+                                  ? ` Live ${message.latency.ttfaMs}ms`
+                                  : [
+                                      message.latency.ttftMs != null ? ` ${message.latency.ttftMs}ms` : '',
+                                      message.latency.ttfaMs != null ? ` 🔊${message.latency.ttfaMs}ms` : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' ·')}
+                              </span>
+                            </>
+                          )}
 
                           {!isUser && (
                             <>
@@ -1004,6 +1083,7 @@ ${promptText}`;
                                 type="button"
                                 onClick={() => {
                                   if (isPlaying) {
+                                    streamingSpeechQueue.stop();
                                     audioManager.stopAll();
                                     setIsPlayingAudio(false);
                                     setPlayingMessageId(null);
@@ -1208,6 +1288,11 @@ ${promptText}`;
         onSaveProfile={(newProf) => {
           setProfile(newProf);
           storage.saveProfile(newProf);
+          const nextAntiEcho = Boolean(newProf.antiEcho);
+          setIsAntiEcho(nextAntiEcho);
+          isAntiEchoRef.current = nextAntiEcho;
+          geminiLiveManager.setAntiEcho(nextAntiEcho);
+          geminiLiveManager.setRobotEffect(Boolean(newProf.robotEffect));
         }}
         memories={memories}
         onUpdateMemories={(newMems) => setMemories(newMems)}
@@ -1219,7 +1304,7 @@ ${promptText}`;
         currentVersion={APP_VERSION}
       />
 
-      {/* MODAL APPEL DIRECT MAINS-LIBRES */}
+      {/* MODAL APPEL DIRECT MAINS-LIBRES (GEMINI 4 LIVE) */}
       <ConversationModal
         isOpen={isCallModalOpen}
         onClose={stopHandsFreeCall}
@@ -1227,13 +1312,20 @@ ${promptText}`;
         callState={callState}
         liveTranscript={liveTranscript}
         lastReply={lastReply}
+        lastLatencyMs={liveLatencyMs}
+        audioLevels={liveAudioLevels}
+        notice={liveNotice}
+        errorMsg={liveError}
         onInterrupt={handleInterruptCall}
         onSendMessage={handleSendCallText}
+        onReconnect={launchLiveSession}
         isVisionActive={isVisionActive}
         onToggleVision={handleToggleVision}
         onOpenSettings={() => setIsSettingsOpen(true)}
         isMuted={isCallMuted}
         onToggleMute={handleToggleCallMute}
+        antiEcho={isAntiEcho}
+        onToggleAntiEcho={handleToggleAntiEcho}
       />
 
       {/* MODAL NOUVEAUTÉS / CHANGELOG */}

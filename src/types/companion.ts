@@ -1,6 +1,6 @@
 export type VoiceProvider = 'gemini';
 
-export type PersonalityPresetId = 
+export type PersonalityPresetId =
   | 'robot_feminin'
   | 'bienveillant'
   | 'complice'
@@ -17,7 +17,17 @@ export interface PersonalityPreset {
 }
 
 export type ResponseLength = 'ultra_concise' | 'short' | 'balanced' | 'detailed';
-export type ResponseQuality = '3.8-flash-tts' | '3.8-live' | '3.8-flash' | 'high' | 'fast';
+
+// Modèles actuels (v2.0) + alias legacy conservés pour compatibilité des profils localStorage existants
+export type ResponseQuality =
+  | '4-hydrogen'
+  | '3.5-flash-lite'
+  | '4-neon'
+  | '3.8-flash-tts'
+  | '3.8-live'
+  | '3.8-flash'
+  | 'high'
+  | 'fast';
 
 export interface CompanionProfile {
   name: string;
@@ -26,15 +36,16 @@ export interface CompanionProfile {
   customInstructions: string;
   userContext: string; // Ce que l'ami sait de toi
   voiceProvider: VoiceProvider;
-  geminiVoice: string; // 'Aoede' | 'Charon' | 'Kore' | 'Fenrir' | 'Puck' ou voix Google AI Studio
+  geminiVoice: string; // 'Aoede' | 'Charon' | 'Kore' | 'Fenrir' | 'Puck' ou voix préconstruite Gemini
   customGeminiVoice?: string; // Nom ou ID exact de la voix créée dans Google AI Studio
   speechRate?: number; // Déprécié (vitesse native 1.0x désormais utilisée)
   autoPlayVoice: boolean;
   robotEffect?: boolean; // Effet robotique facultatif
+  antiEcho?: boolean; // Mode anti-écho (pause micro pendant la parole sur haut-parleur)
   pitch?: string; // Déprécié
   webSearch?: boolean; // Recherche Google en temps réel (Grounding)
-  responseLength?: ResponseLength; // Longueur des réponses ('ultra_concise' | 'short' | 'balanced' | 'detailed')
-  responseQuality?: ResponseQuality; // Qualité / Modèle IA ('3.8-flash-tts' = Gemini 3.8 Flash TTS | '3.8-live' = Gemini 3.8 LIVE vocal | '3.8-flash' = 3.8 Flash | 'high' = Pro | 'fast' = Flash classique)
+  responseLength?: ResponseLength;
+  responseQuality?: ResponseQuality;
 }
 
 export interface MemoryItem {
@@ -51,6 +62,12 @@ export interface AttachedDocumentMeta {
   charCount: number;
 }
 
+export interface MessageLatency {
+  ttftMs?: number; // Time to First Text Token (Chat)
+  ttfaMs?: number; // Time to First Audio (Live ou Chat vocal streamé)
+  mode?: 'live' | 'chat';
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
@@ -58,6 +75,7 @@ export interface ChatMessage {
   timestamp: number;
   audioUrl?: string;
   attachedDocument?: AttachedDocumentMeta;
+  latency?: MessageLatency;
 }
 
 export interface ChatApiRequest {

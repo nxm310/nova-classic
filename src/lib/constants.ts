@@ -59,11 +59,14 @@ Tu sais aussi écouter et rebondir avec pertinence sans te prendre au sérieux.`
 ];
 
 export const GEMINI_VOICES = [
-  { id: 'Aoede', name: 'Aoede (Féminine, claire & expressive)', desc: 'Idéale pour un ordinateur de bord fluide et naturel' },
+  { id: 'Aoede', name: 'Aoede (Féminine, claire & expressive)', desc: 'Idéale pour une conversation vive et naturelle' },
   { id: 'Kore', name: 'Kore (Féminine, posée & calme)', desc: 'Ton doux, apaisant et très précis' },
+  { id: 'Leda', name: 'Leda (Féminine, chaleureuse & moderne)', desc: 'Voix fluide, dynamique et accueillante' },
+  { id: 'Zephyr', name: 'Zephyr (Féminine, lumineuse & enjouée)', desc: 'Rythme alerte, parfaite en Appel Direct' },
   { id: 'Puck', name: 'Puck (Masculin, vivant & enthousiaste)', desc: 'Énergique, complice et réactif' },
-  { id: 'Fenrir', name: 'Fenrir (Masculin, grave & militaire)', desc: 'Autoritaire, posé, parfait pour le combat' },
-  { id: 'Charon', name: 'Charon (Masculin, profond & serein)', desc: 'Voix grave et captivante' },
+  { id: 'Fenrir', name: 'Fenrir (Masculin, grave & posé)', desc: 'Voix profonde, assurée et calme' },
+  { id: 'Charon', name: 'Charon (Masculin, chaleureux & serein)', desc: 'Voix grave et captivante' },
+  { id: 'Orus', name: 'Orus (Masculin, clair & direct)', desc: 'Ton professionnel, précis et dynamique' },
 ];
 
 export const AVATAR_OPTIONS = [
@@ -81,7 +84,8 @@ export const DEFAULT_PROFILE: CompanionProfile = {
   customGeminiVoice: '',
   autoPlayVoice: true,
   robotEffect: false,
+  antiEcho: false,
   webSearch: true,
   responseLength: 'short', // Réponses courtes (1 à 2 phrases max) par défaut
-  responseQuality: '3.8-flash-tts', // Gemini 3.8 Flash TTS ultra-rapide par défaut (Nouveau 2026)
+  responseQuality: '4-hydrogen', // Gemini 4 Hydrogen (rapide & intelligent) par défaut
 };

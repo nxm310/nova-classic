@@ -35,6 +35,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { geminiClient } from '@/lib/geminiClient';
+import { streamingSpeechQueue } from '@/lib/streamingSpeechQueue';
 import { APP_VERSION } from '@/lib/version';
 
 interface SettingsModalProps {
@@ -145,13 +146,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleTestVoice = async () => {
     if (isPlayingTest) {
+      streamingSpeechQueue.stop();
       audioManager.stopAll();
       setIsPlayingTest(false);
       return;
     }
 
     setIsPlayingTest(true);
-    const testText = `Salut ! C'est ${formData.name}. Je suis ravi de discuter avec toi !`;
+    const testText = `Salut ! C'est ${formData.name}. Ma nouvelle voix temps réel est prête à discuter avec toi !`;
     const currentKey = apiKey || storage.getApiKey();
     const voiceToTest = (formData.customGeminiVoice && formData.customGeminiVoice.trim()) || formData.geminiVoice || 'Aoede';
     const customList = storage.getCustomVoices();
@@ -160,23 +162,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     );
 
     try {
-      const audioUrl = await geminiClient.generateSpeech({
+      await streamingSpeechQueue.speakNow({
         text: testText,
         voice: voiceToTest,
         apiKey: currentKey,
         style: customVoiceObj?.description,
+        robotEffect: formData.robotEffect,
+        callbacks: {
+          onStart: () => setIsPlayingTest(true),
+          onEnd: () => setIsPlayingTest(false),
+        },
       });
-      audioManager.playAudioStream(
-        audioUrl,
-        () => setIsPlayingTest(true),
-        () => setIsPlayingTest(false),
-        () => setIsPlayingTest(false),
-        { robotEffect: formData.robotEffect }
-      );
     } catch (err: any) {
       console.warn('Erreur test synthèse vocale Gemini:', err);
       setIsPlayingTest(false);
-      alert("Erreur lors de la synthèse vocale Gemini : " + (err?.message || err));
+      alert('Erreur lors de la synthèse vocale Gemini : ' + (err?.message || err));
     }
   };
 
@@ -312,6 +312,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <button
             type="button"
             onClick={() => {
+              streamingSpeechQueue.stop();
               audioManager.stopAll();
               onClose();
             }}
@@ -693,9 +694,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* Voix Natives Gemini */}
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                  Voix de Base Google Gemini (3.8 Flash TTS)
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Voix Préconstruites Gemini (Appel Direct Live & TTS Streaming)
                 </label>
+                <p className="text-[11px] text-slate-500 mb-2">
+                  Compatibles 100 % avec Gemini 4 Live (~300–500 ms) et le chat vocal streamé. Si une voix Voice Design personnalisée est sélectionnée, l&apos;Appel Direct bascule automatiquement sur votre voix préconstruite ci-dessous.
+                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {GEMINI_VOICES.map((v) => {
                     const isSelected = !formData.customGeminiVoice && formData.geminiVoice === v.id;
@@ -724,9 +728,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* Effet Robotique & Bouton Test */}
+              {/* Effet Robotique, Anti-Écho & Bouton Test */}
               <div className="p-3.5 bg-slate-950/80 border border-slate-800 rounded-2xl space-y-3">
                 <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-200">
+                      🛡️ Mode Anti-écho par défaut (Haut-parleur iPhone / Mac)
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Met le micro en pause pendant que Nova parle en Appel Direct (évite les auto-interruptions sans écouteurs). Aussi activable en 1 clic pendant l&apos;appel.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={formData.antiEcho ?? false}
+                    onChange={(e) => setFormData({ ...formData, antiEcho: e.target.checked })}
+                    className="w-4 h-4 rounded border-slate-700 text-cyan-500 focus:ring-cyan-500 bg-slate-900 cursor-pointer shrink-0 ml-3"
+                  />
+                </div>
+
+                <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between">
                   <div>
                     <div className="text-xs font-semibold text-slate-200">
                       🤖 Voix Robot (Effet Métallique Sci-Fi)
@@ -739,7 +760,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="checkbox"
                     checked={formData.robotEffect ?? false}
                     onChange={(e) => setFormData({ ...formData, robotEffect: e.target.checked })}
-                    className="w-4 h-4 rounded border-slate-700 text-cyan-500 focus:ring-cyan-500 bg-slate-900 cursor-pointer"
+                    className="w-4 h-4 rounded border-slate-700 text-cyan-500 focus:ring-cyan-500 bg-slate-900 cursor-pointer shrink-0 ml-3"
                   />
                 </div>
 
@@ -854,39 +875,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 avec ton compte Google (quota gratuit disponible).
               </div>
 
-              {/* Sélection du modèle de réponse */}
+              {/* Info Moteur Appel Direct */}
+              <div className="p-3 bg-emerald-950/30 border border-emerald-500/30 rounded-xl text-xs text-emerald-200 leading-relaxed">
+                <div className="font-semibold mb-0.5 flex items-center gap-1.5 text-emerald-300">
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Appel Direct : Gemini 4 Live (WebSocket PCM natif)</span>
+                </div>
+                <p className="text-[11px] text-emerald-200/80">
+                  L&apos;Appel Direct utilise automatiquement <strong>gemini-4-live</strong> en audio-à-audio bidirectionnel (~300–500 ms). Le sélecteur ci-dessous configure le modèle pour le <strong>Chat écrit et les Documents (ePUB/PDF)</strong>.
+                </p>
+              </div>
+
+              {/* Sélection du modèle Chat & Documents */}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                  Moteur IA & Modèle
+                  Modèle IA (Chat écrit & Documents)
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {[
                     {
-                      id: '3.8-flash-tts' as const,
-                      title: '🎙️ Gemini 3.8 Flash TTS',
-                      desc: 'Moteur vocal haute fidélité pour une intonation ultra-naturelle et instantanée.',
-                      badge: 'Recommandé 2026',
+                      id: '4-hydrogen' as const,
+                      title: '⚡ Gemini 4 Hydrogen',
+                      desc: 'Équilibre idéal vitesse & intelligence (thinking low, multimodal, 1M contexte).',
+                      badge: 'Recommandé',
                     },
                     {
-                      id: '3.8-live' as const,
-                      title: '✨ Gemini 3.8 LIVE',
-                      desc: 'Modèle audio natif bidirectionnel ultra-rapide (<0.5s) en temps réel.',
-                      badge: 'Temps Réel Direct',
+                      id: '3.5-flash-lite' as const,
+                      title: '🚀 3.5 Flash-Lite',
+                      desc: 'Latence minimale absolue (thinking minimal) et coût ultra-réduit.',
+                      badge: 'Ultra-Rapide',
                     },
                     {
-                      id: '3.8-flash' as const,
-                      title: '⚡ Gemini 3.8 Flash',
-                      desc: 'Ultra-rapide et économique, idéal pour les dialogues textuels fluides.',
-                      badge: 'Rapide',
-                    },
-                    {
-                      id: 'high' as const,
-                      title: '🧠 Gemini 3.1 Pro',
-                      desc: 'Raisonnement approfondi et réponses très riches pour les questions complexes.',
-                      badge: 'Haute Intelligence',
+                      id: '4-neon' as const,
+                      title: '🧠 Gemini 4 Neon',
+                      desc: 'Intelligence avancée pour analyses complexes, code et gros livres PDF/ePUB.',
+                      badge: 'Haute Qualité',
                     },
                   ].map((opt) => {
-                    const isSelected = (formData.responseQuality || '3.8-flash-tts') === opt.id;
+                    const currentQuality = formData.responseQuality || '4-hydrogen';
+                    const normalized =
+                      currentQuality === 'fast'
+                        ? '3.5-flash-lite'
+                        : currentQuality === 'high'
+                        ? '4-neon'
+                        : currentQuality === '4-hydrogen' ||
+                          currentQuality === '3.5-flash-lite' ||
+                          currentQuality === '4-neon'
+                        ? currentQuality
+                        : '4-hydrogen';
+                    const isSelected = normalized === opt.id;
                     return (
                       <button
                         key={opt.id}
@@ -898,9 +935,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
                         }`}
                       >
-                        <div className="flex items-center justify-between mb-1">
+                        <div className="flex items-center justify-between gap-1 mb-1">
                           <span className="font-semibold text-xs text-slate-200">{opt.title}</span>
-                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300 shrink-0">
                             {opt.badge}
                           </span>
                         </div>
