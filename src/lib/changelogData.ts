@@ -12,9 +12,26 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.3.1',
+    version: '2.3.2',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Densité x2 (11 600 Particules) & Emojis 3D Haute Définition',
+    highlights: [
+      {
+        category: '✨ Double Densité WebGL (7 600 Mobile / 11 600 Desktop)',
+        description:
+          "Nombre de particules doublé avec des points plus fins et soyeux pour une nébuleuse JARVIS encore plus fluide et détaillée sans surexposition.",
+      },
+      {
+        category: '🎯 Emojis 3D Ultra-Nets (224 px + Gradient RGB Multi-Canal)',
+        description:
+          "74 % des particules (~8 500 points) dessinent les emojis avec une rasterisation 224×224 px, extraction fine des contours et traits internes (yeux, sourires, rayures) et turbulence réduite.",
+      },
+    ],
+  },
+  {
+    version: '2.3.1',
+    date: '14 Décembre 2026',
     title: 'Correctif Connexion Live : Repli Automatique sur Voix Préconstruite',
     highlights: [
       {

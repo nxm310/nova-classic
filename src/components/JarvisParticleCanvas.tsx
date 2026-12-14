@@ -112,18 +112,18 @@ void main() {
     pos += curl * (uTreble * 0.16);
   }
 
-  // --- 2. Morphing subreptice vers la silhouette mot-clé, emoji, texte ou image (~62 % des particules) ---
-  float participates = 1.0 - smoothstep(0.56, 0.66, morphRole);
+  // --- 2. Morphing subreptice vers la silhouette mot-clé, emoji, texte ou image (~74 % des particules) ---
+  float participates = 1.0 - smoothstep(0.68, 0.78, morphRole);
   float localMorph = uMorph * participates;
 
   if (localMorph > 0.001) {
     vec3 target = aTargetPos;
-    // Légère oscillation holographique 3D de face (±13°) pour garder le relief sans perdre la lisibilité
-    float sway = sin(uTime * 0.9) * 0.22;
+    // Légère oscillation holographique 3D de face (±8°) pour garder le relief sans flouter les détails
+    float sway = sin(uTime * 0.85) * 0.14;
     target.xz = rot2(sway) * target.xz;
     // Respiration subtile + léger tremblement vocal sur la silhouette
-    target *= (0.94 + uBass * 0.09 + uVoiceOut * 0.05);
-    target += curl * (0.022 + (1.0 - localMorph) * 0.08);
+    target *= (0.96 + uBass * 0.07 + uVoiceOut * 0.04);
+    target += curl * (0.006 + (1.0 - localMorph) * 0.065);
 
     // Courbe douce de convergence (ease-in-out)
     float m = localMorph * localMorph * (3.0 - 2.0 * localMorph);
@@ -163,12 +163,14 @@ void main() {
   float twinkle = 0.72 + 0.28 * sin(uTime * (2.2 + seed * 4.5) + seed * 40.0);
   float depthFade = smoothstep(4.6, 1.4, zDepth);
 
-  float baseAlpha = layer < 0.5 ? 0.66 : (layer < 1.5 ? 0.44 : 0.28);
-  vAlpha = clamp((baseAlpha + uVoiceOut * 0.28 + uVoiceIn * 0.16 + localMorph * 0.38) * twinkle * depthFade, 0.07, 1.0);
+  float baseAlpha = layer < 0.5 ? 0.50 : (layer < 1.5 ? 0.34 : 0.22);
+  vAlpha = clamp((baseAlpha + uVoiceOut * 0.22 + uVoiceIn * 0.14 + localMorph * 0.34) * twinkle * depthFade, 0.06, 1.0);
 
-  float pointSize = (layer < 0.5 ? 8.2 : (layer < 1.5 ? 6.4 : 4.4)) * sizeScale;
-  pointSize *= (1.0 + uBass * 0.42 + localMorph * 0.30);
-  gl_PointSize = clamp(pointSize * perspective * uDpr, 2.0, 26.0 * uDpr);
+  float pointSize = (layer < 0.5 ? 6.2 : (layer < 1.5 ? 4.8 : 3.4)) * sizeScale;
+  pointSize *= (1.0 + uBass * 0.36);
+  // Points plus fins lors des mirages pour des emojis et visuels ultra-nets
+  pointSize = mix(pointSize, pointSize * 0.76, localMorph);
+  gl_PointSize = clamp(pointSize * perspective * uDpr, 1.6, 20.0 * uDpr);
 }
 `;
 
@@ -390,7 +392,7 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
       if (!canvas) return;
 
       const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-      const particleCount = isMobile ? 3800 : 5800;
+      const particleCount = isMobile ? 7600 : 11600;
       const { basePos, targetPos, params } = buildInitialNebulaBuffers(particleCount);
 
       engineRef.current.particleCount = particleCount;
@@ -687,7 +689,7 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
           y = y * (1 + smooth.bass * 0.25);
           z = rz;
 
-          const participates = params[i * 4 + 2] < 0.56;
+          const participates = params[i * 4 + 2] < 0.74;
           if (participates && morphVal > 0.01 && targetPts.length >= (i + 1) * 3) {
             const m = morphVal * morphVal * (3 - 2 * morphVal);
             x = x + (targetPts[i3] - x) * m;

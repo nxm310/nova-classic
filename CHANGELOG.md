@@ -4,6 +4,17 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.3.2] — 2026-12-14
+
+### ✨ Densité x2 (11 600 Particules) & Emojis 3D Affinés
+* **Densité Doublée (`JarvisParticleCanvas.tsx`)** :
+  * Passage de 3 800 / 5 800 à **7 600 particules (mobile)** et **11 600 particules (desktop)** avec taille de point affinée (`6.2 / 4.8 / 3.4`) et alpha équilibré.
+  * **74 %** des particules participent aux mirages holographiques (~8 500 points) avec taille de point resserrée (`×0.76`) et oscillation/turbulence atténuées pour une lisibilité maximale.
+* **Rasterisation Emoji Haute Définition (`particleShapes.ts`)** :
+  * Passage à **224×224 px** (`164px` font), détection de gradient multi-canal (`alpha + luminance + RGB`) priorisant les contours et traits internes fins, et jitter quasi nul (`0.004`).
+
+---
+
 ## [v2.3.1] — 2026-12-14
 
 ### 🔊 Correctif Connexion Gemini 4 Live (`Prompted voices not supported`)

@@ -1712,7 +1712,7 @@ export function generateEmojiCloud(emoji: string, count: number): ParticleCloudD
     return { positions: build3DPlanet(count) };
   }
 
-  const size = 160;
+  const size = 224;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -1722,17 +1722,26 @@ export function generateEmojiCloud(emoji: string, count: number): ParticleCloudD
   ctx.clearRect(0, 0, size, size);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '112px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
-  ctx.fillText(emoji, size / 2, size / 2 + 4);
+  ctx.font = '164px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  ctx.fillText(emoji, size / 2, size / 2 + 5);
 
   const imgData = ctx.getImageData(0, 0, size, size).data;
   const lum = new Float32Array(size * size);
   const alpha = new Float32Array(size * size);
+  const redC = new Float32Array(size * size);
+  const greenC = new Float32Array(size * size);
+  const blueC = new Float32Array(size * size);
 
   for (let i = 0; i < size * size; i++) {
     const a = imgData[i * 4 + 3] / 255;
     alpha[i] = a;
-    lum[i] = a * ((0.299 * imgData[i * 4] + 0.587 * imgData[i * 4 + 1] + 0.114 * imgData[i * 4 + 2]) / 255);
+    const r = imgData[i * 4] / 255;
+    const g = imgData[i * 4 + 1] / 255;
+    const b = imgData[i * 4 + 2] / 255;
+    redC[i] = a * r;
+    greenC[i] = a * g;
+    blueC[i] = a * b;
+    lum[i] = a * (0.299 * r + 0.587 * g + 0.114 * b);
   }
 
   const candidates: Array<{
@@ -1749,23 +1758,36 @@ export function generateEmojiCloud(emoji: string, count: number): ParticleCloudD
   for (let y = 1; y < size - 1; y++) {
     for (let x = 1; x < size - 1; x++) {
       const idx = y * size + x;
-      if (alpha[idx] < 0.15) continue;
+      if (alpha[idx] < 0.20) continue;
 
-      // Sobel sur alpha + luminance pour faire ressortir silhouette + traits internes (même sur emojis sombres)
+      // Gradient multi-canal (alpha + luminance + couleur RGB) pour tracer avec précision yeux, bouche, rayures, drapeaux
       const gxA = alpha[idx + 1] - alpha[idx - 1];
       const gyA = alpha[idx + size] - alpha[idx - size];
       const gxL = lum[idx + 1] - lum[idx - 1];
       const gyL = lum[idx + size] - lum[idx - size];
-      const edge = Math.sqrt(gxA * gxA + gyA * gyA) * 1.9 + Math.sqrt(gxL * gxL + gyL * gyL) * 2.2;
+      const gxC =
+        Math.abs(redC[idx + 1] - redC[idx - 1]) +
+        Math.abs(greenC[idx + 1] - greenC[idx - 1]) +
+        Math.abs(blueC[idx + 1] - blueC[idx - 1]);
+      const gyC =
+        Math.abs(redC[idx + size] - redC[idx - size]) +
+        Math.abs(greenC[idx + size] - greenC[idx - size]) +
+        Math.abs(blueC[idx + size] - blueC[idx - size]);
 
-      const w = edge + 0.28 + lum[idx] * 0.35;
+      const edge =
+        Math.sqrt(gxA * gxA + gyA * gyA) * 2.4 +
+        Math.sqrt(gxL * gxL + gyL * gyL) * 2.8 +
+        Math.sqrt(gxC * gxC + gyC * gyC) * 1.4;
+
+      // Priorité forte aux traits et contours nets, remplissage interne plus léger
+      const w = edge + 0.12 + lum[idx] * 0.16;
       if (w > maxW) maxW = w;
 
       const p4 = idx * 4;
       // Plancher lumineux pour que les détails sombres (yeux, lunettes, panda) restent visibles en additif
-      const r = Math.max(0.22, imgData[p4] / 255);
-      const g = Math.max(0.22, imgData[p4 + 1] / 255);
-      const b = Math.max(0.22, imgData[p4 + 2] / 255);
+      const r = Math.max(0.24, imgData[p4] / 255);
+      const g = Math.max(0.24, imgData[p4 + 1] / 255);
+      const b = Math.max(0.24, imgData[p4 + 2] / 255);
       candidates.push({ x, y, l: lum[idx], w, r, g, b });
     }
   }
@@ -1780,16 +1802,16 @@ export function generateEmojiCloud(emoji: string, count: number): ParticleCloudD
   let placed = 0;
   let guard = 0;
 
-  while (placed < count && guard < count * 8) {
+  while (placed < count && guard < count * 10) {
     guard++;
     const c = candidates[Math.floor(Math.random() * total)];
-    if (Math.random() <= c.w / maxW + 0.22) {
-      const nx = ((c.x / size) * 2 - 1) * 1.22;
-      const ny = (1 - (c.y / size) * 2) * 1.22;
+    if (Math.random() <= c.w / maxW + 0.10) {
+      const nx = ((c.x / size) * 2 - 1) * 1.24;
+      const ny = (1 - (c.y / size) * 2) * 1.24;
       const r2 = nx * nx + ny * ny;
-      const nz = Math.max(-0.2, (0.85 - r2) * 0.22) + (c.l - 0.5) * 0.16 + (Math.random() - 0.5) * 0.05;
-      pts[placed * 3] = nx + (Math.random() - 0.5) * 0.015;
-      pts[placed * 3 + 1] = ny + (Math.random() - 0.5) * 0.015;
+      const nz = Math.max(-0.18, (0.85 - r2) * 0.20) + (c.l - 0.5) * 0.12 + (Math.random() - 0.5) * 0.018;
+      pts[placed * 3] = nx + (Math.random() - 0.5) * 0.004;
+      pts[placed * 3 + 1] = ny + (Math.random() - 0.5) * 0.004;
       pts[placed * 3 + 2] = nz;
       colors[placed * 3] = c.r;
       colors[placed * 3 + 1] = c.g;
@@ -1800,9 +1822,9 @@ export function generateEmojiCloud(emoji: string, count: number): ParticleCloudD
 
   while (placed < count) {
     const c = candidates[placed % total];
-    pts[placed * 3] = ((c.x / size) * 2 - 1) * 1.22;
-    pts[placed * 3 + 1] = (1 - (c.y / size) * 2) * 1.22;
-    pts[placed * 3 + 2] = (Math.random() - 0.5) * 0.14;
+    pts[placed * 3] = ((c.x / size) * 2 - 1) * 1.24;
+    pts[placed * 3 + 1] = (1 - (c.y / size) * 2) * 1.24;
+    pts[placed * 3 + 2] = (Math.random() - 0.5) * 0.06;
     colors[placed * 3] = c.r;
     colors[placed * 3 + 1] = c.g;
     colors[placed * 3 + 2] = c.b;
