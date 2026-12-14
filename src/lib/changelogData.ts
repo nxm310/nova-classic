@@ -12,9 +12,21 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.3.3',
+    version: '2.3.4',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Mode Cinéma Plein Écran Pur (100 % Particules, Échap pour Sortir)',
+    highlights: [
+      {
+        category: '🎬 Mode Cinéma Absolu',
+        description:
+          "En Mode Cinéma, absolument toute l'interface disparaît (en-tête, boutons, badges, transcriptions, saisie, curseur) pour ne laisser que les particules 3D sur fond noir pur. Appuyez sur Échap (ou double-clic sur mobile) pour réafficher les contrôles.",
+      },
+    ],
+  },
+  {
+    version: '2.3.3',
+    date: '14 Décembre 2026',
     title: 'Réponses Courtes Écrites Directement en Particules 3D',
     highlights: [
       {

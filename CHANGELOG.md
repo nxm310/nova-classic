@@ -4,6 +4,15 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.3.4] — 2026-12-14
+
+### 🎬 Mode Cinéma Plein Écran Pur
+* **100 % Particules Uniquement (`ConversationModal.tsx`)** :
+  * Le mode Cinéma masque désormais **toute** l'interface (en-tête, badges, bannières, transcriptions, saisie et boutons d'appel) ainsi que le curseur, ne laissant que la scène WebGL 3D sur fond noir pur.
+  * Appuyer sur **Échap** (`Escape`) quitte le mode Cinéma et réaffiche les contrôles d'appel (double-tap également supporté sur tactile).
+
+---
+
 ## [v2.3.3] — 2026-12-14
 
 ### 💬 Écriture Particulaire des Réponses Courtes
