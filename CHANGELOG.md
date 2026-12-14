@@ -4,6 +4,19 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.0.1] — 2026-12-14
+
+### 🛠️ Correctif Erreur 400 Chat & TTS Streaming
+* **Décodage Réel des Erreurs Google API** :
+  * Extraction du vrai message Google dans le tableau JSON SSE `err.body` (ex: détection instantanée d'une clé API invalide) au lieu du message générique Speakeasy `400 API error occurred: {"httpMeta":{}}`.
+* **Normalisation Stricte de l'Historique Multi-Tours** :
+  * Filtrage automatique des messages d'erreur `_err`, garantie d'un premier tour `user` et fusion des tours consécutifs du même rôle.
+  * Désactivation de `automatic_continuation` sur les appels `store: false` et suppression des plafonds `max_output_tokens` trop bas sur Gemini 4.
+* **Repli Automatique Transparent (`generateContentStream` v1beta)** :
+  * Si l'endpoint `/v1/interactions` renvoie une erreur non liée à la clé API, bascule instantanée vers `models.generateContentStream` (Chat et TTS) tout en conservant le streaming mot par mot et la voix PCM phrase par phrase.
+
+---
+
 ## [v2.0.0] — 2026-12-14
 
 ### ⚡ Refonte Moteur Ultra-Faible Latence : Gemini 4 Live PCM Natif & TTS Streamé

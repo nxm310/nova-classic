@@ -1,11 +1,12 @@
-// Client Gemini Moderne v2.0 pour Nova Classic
-// Propulsé par l'API Interactions (@google/genai >= 3.9.0) :
-// - Chat & Documents : gemini-4-hydrogen / gemini-3.5-flash-lite / gemini-4-neon (streaming SSE)
+// Client Gemini Moderne v2.0.1 pour Nova Classic
+// Propulsé par @google/genai >= 3.9.0 :
+// - Chat & Documents : API Interactions (gemini-4-hydrogen / gemini-3.5-flash-lite / gemini-4-neon)
+//   avec normalisation stricte d'historique, décodage exact des erreurs Google et repli automatique generateContentStream
 // - Synthèse vocale temps réel : gemini-3.8-flash-lite-tts / gemini-3.8-flash-tts en streaming PCM audio/l16 24kHz
 
 import { CompanionProfile, MemoryItem } from '@/types/companion';
 import { storage } from '@/lib/storage';
-import { buildSystemInstruction, getLengthConfig } from '@/lib/promptBuilder';
+import { buildSystemInstruction } from '@/lib/promptBuilder';
 
 export interface ChatRequestOptions {
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
@@ -26,6 +27,106 @@ export interface StreamSpeechOptions {
   style?: string;
   signal?: AbortSignal;
   onAudioChunk: (pcmBase64: string, sampleRate: number) => void;
+}
+
+/**
+ * Extrait le vrai message d'erreur Google API depuis les erreurs Speakeasy / @google/genai
+ * (qui masquent parfois le tableau JSON SSE `[{ "error": { "message": "..." } }]` dans `err.body`).
+ */
+export function extractGeminiErrorMessage(err: any): { message: string; isAuthError: boolean } {
+  let rawMessage = '';
+
+  // 1. Inspecter err.body (cas typique des erreurs SSE 400 sur /v1/interactions)
+  if (typeof err?.body === 'string' && err.body.trim()) {
+    try {
+      const parsed = JSON.parse(err.body);
+      const first = Array.isArray(parsed) ? parsed[0] : parsed;
+      const apiMsg = first?.error?.message || first?.message;
+      const apiStatus = first?.error?.status || first?.status;
+      if (apiMsg) {
+        rawMessage = apiStatus ? `${apiMsg} (${apiStatus})` : apiMsg;
+      }
+    } catch {
+      rawMessage = err.body.slice(0, 260);
+    }
+  }
+
+  // 2. Inspecter err.error?.message ou err.data$?.error?.message
+  if (!rawMessage) {
+    rawMessage =
+      err?.error?.message ||
+      err?.data$?.error?.message ||
+      err?.message ||
+      String(err || 'Erreur inconnue');
+  }
+
+  // 3. Si rawMessage contient encore un JSON brut embarqué
+  if (rawMessage.includes('"message"') && rawMessage.includes('{')) {
+    try {
+      const jsonMatch = rawMessage.match(/(\[?\s*\{[\s\S]*\}\s*\]?)/);
+      if (jsonMatch) {
+        const parsed = JSON.parse(jsonMatch[1]);
+        const first = Array.isArray(parsed) ? parsed[0] : parsed;
+        if (first?.error?.message) {
+          rawMessage = first.error.message;
+        }
+      }
+    } catch {}
+  }
+
+  const isAuthError =
+    /API_KEY_INVALID|API key not valid|invalid api key|PERMISSION_DENIED|UNAUTHENTICATED/i.test(
+      rawMessage + ' ' + String(err?.body || '')
+    );
+
+  if (isAuthError) {
+    return {
+      message:
+        'Clé API Gemini invalide ou expirée. Vérifie ta clé dans Paramètres ⚙️ → Clé & Modèle.',
+      isAuthError: true,
+    };
+  }
+
+  return { message: rawMessage, isAuthError: false };
+}
+
+/**
+ * Nettoie et normalise l'historique conversationnel :
+ * - Supprime les messages vides et les anciens messages d'erreur système
+ * - Garantit que la séquence démarre toujours par un tour 'user'
+ * - Fusionne les tours consécutifs du même rôle (exigence stricte de l'API Gemini)
+ */
+function normalizeChatHistory(
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>
+): Array<{ role: 'user' | 'assistant'; content: string }> {
+  const cleaned = messages
+    .filter((m) => {
+      const txt = (m.content || '').trim();
+      if (!txt) return false;
+      if (m.role === 'assistant' && txt.startsWith("Désolé, une erreur s'est produite")) {
+        return false;
+      }
+      return true;
+    })
+    .slice(-16);
+
+  // Garantir que l'historique commence par un message utilisateur
+  while (cleaned.length > 0 && cleaned[0].role !== 'user') {
+    cleaned.shift();
+  }
+
+  // Fusionner les messages consécutifs du même rôle pour respecter l'alternance stricte
+  const alternating: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  for (const msg of cleaned) {
+    const prev = alternating[alternating.length - 1];
+    if (prev && prev.role === msg.role) {
+      prev.content = `${prev.content}\n\n${msg.content.trim()}`;
+    } else {
+      alternating.push({ role: msg.role, content: msg.content.trim() });
+    }
+  }
+
+  return alternating;
 }
 
 function getModelCandidates(quality?: string): string[] {
@@ -80,9 +181,11 @@ function resolveVoiceDetails(voice?: string, style?: string): {
 
 export const geminiClient = {
   /**
-   * Envoie une conversation au modèle Gemini (Interactions API streamée) avec :
-   * - Émission de texte en temps réel (onChunk)
-   * - Découpage progressif par phrases complètes (onSentence) pour démarrer la voix dès la 1re phrase !
+   * Envoie une conversation au modèle Gemini en streaming temps réel :
+   * 1) Tente l'API moderne Interactions (v1, streaming SSE, store: false)
+   * 2) Repli automatique transparent vers models.generateContentStream (v1beta) en cas d'incompatibilité 400
+   * - Émission de texte mot à mot (onChunk)
+   * - Découpage progressif par phrases complètes (onSentence) pour démarrer la voix dès la 1re phrase
    * - Mesure exacte du TTFT en millisecondes (onFirstToken)
    */
   async sendMessage({
@@ -103,14 +206,15 @@ export const geminiClient = {
 
     const startTime = performance.now();
     const selectedLength = profile.responseLength || 'short';
-    const lengthSetting = getLengthConfig(profile);
     const systemInstruction = buildSystemInstruction(profile, memories, 'chat');
 
-    // Fenêtre glissante des 16 derniers messages pour garder un prompt léger et rapide
-    const recentMessages = messages.length > 16 ? messages.slice(-16) : messages;
+    const normalized = normalizeChatHistory(messages);
+    if (normalized.length === 0) {
+      throw new Error('Message vide : aucun texte à envoyer.');
+    }
 
-    const inputSteps: any[] = recentMessages.map((m, idx) => {
-      const isLastUser = m.role === 'user' && idx === recentMessages.length - 1;
+    const inputSteps: any[] = normalized.map((m, idx) => {
+      const isLastUser = m.role === 'user' && idx === normalized.length - 1;
       const content: any[] = [{ type: 'text', text: m.content }];
 
       if (isLastUser && imageBase64) {
@@ -127,7 +231,7 @@ export const geminiClient = {
       };
     });
 
-    const lastUserText = messages.slice().reverse().find((m) => m.role === 'user')?.content || '';
+    const lastUserText = normalized[normalized.length - 1]?.content || '';
     const needsSearch =
       profile.webSearch !== false &&
       /(https?:\/\/|recherche|google|actualit|nouvelle|prix|date de sortie|qui est|qu'est-ce que|qu'est ce que|c'est quoi|meteo|météo|version|derni[eè]re minute|aujourd'hui|hier|2026)/i.test(
@@ -135,11 +239,12 @@ export const geminiClient = {
       );
 
     const candidateModels = getModelCandidates(profile.responseQuality);
-    const { GoogleGenAI } = await import('@google/genai');
+    const { GoogleGenAI, ThinkingLevel } = await import('@google/genai');
     const client = new GoogleGenAI({ apiKey: key });
 
-    let lastError: any = null;
+    let lastErrorMessage = '';
 
+    // --- VOIE 1 : API Interactions (moderne, streaming SSE) ---
     for (const model of candidateModels) {
       if (signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
@@ -160,16 +265,22 @@ export const geminiClient = {
 
       for (const cfg of attemptConfigs) {
         try {
+          // Pour un premier tour texte seul, une chaîne simple est encore plus légère et universelle
+          const isSingleTextTurn = inputSteps.length === 1 && !imageBase64;
           const requestBody: any = {
             model,
-            input: inputSteps,
+            input: isSingleTextTurn ? normalized[0].content : inputSteps,
             system_instruction: systemInstruction,
             store: false,
             stream: true,
-            generation_config: {
-              max_output_tokens: lengthSetting.maxTokens,
-              ...(cfg.withThinking ? { thinking_level: thinkingLevel } : {}),
-            },
+            automatic_continuation: false,
+            ...(cfg.withThinking
+              ? {
+                  generation_config: {
+                    thinking_level: thinkingLevel,
+                  },
+                }
+              : {}),
             ...(cfg.withSearch ? { tools: [{ type: 'google_search' }] } : {}),
           };
 
@@ -194,7 +305,6 @@ export const geminiClient = {
               accumulatedText += event.delta.text;
               onChunk?.(accumulatedText);
 
-              // Émission progressive phrase par phrase pour démarrer le TTS streamé sans attendre la fin !
               if (onSentence) {
                 const pending = accumulatedText.slice(emittedCharOffset);
                 const match = pending.match(/^([\s\S]*?[.!?…])(?:\s+|\n+)/);
@@ -220,7 +330,6 @@ export const geminiClient = {
 
           if (accumulatedText.trim()) {
             const finalized = ensureCompleteSentence(accumulatedText);
-            // Émettre le dernier fragment restant s'il n'a pas encore été envoyé au TTS
             if (onSentence) {
               const remainder = finalized.slice(emittedCharOffset).trim();
               if (remainder) {
@@ -231,19 +340,136 @@ export const geminiClient = {
           }
         } catch (err: any) {
           if (err?.name === 'AbortError') throw err;
-          lastError = err;
-          console.warn(`[Gemini Chat] Échec tentative ${model} (search=${cfg.withSearch}, thinking=${cfg.withThinking}):`, err?.message || err);
+          const parsed = extractGeminiErrorMessage(err);
+          lastErrorMessage = parsed.message;
+          console.warn(
+            `[Gemini Chat Interactions] Échec ${model} (search=${cfg.withSearch}, thinking=${cfg.withThinking}):`,
+            parsed.message
+          );
+          // Clé API invalide : inutile de tenter les autres modèles
+          if (parsed.isAuthError) {
+            throw new Error(parsed.message);
+          }
         }
       }
     }
 
-    throw lastError || new Error("Impossible de joindre l'API Gemini après plusieurs tentatives.");
+    // --- VOIE 2 : Repli automatique transparent vers models.generateContentStream (v1beta) ---
+    const betaClient = new GoogleGenAI({
+      apiKey: key,
+      httpOptions: { apiVersion: 'v1beta' },
+    });
+
+    const contents = normalized.map((m, idx) => {
+      const isLastUser = m.role === 'user' && idx === normalized.length - 1;
+      const parts: any[] = [{ text: m.content }];
+      if (isLastUser && imageBase64) {
+        parts.push({
+          inlineData: {
+            mimeType: 'image/jpeg',
+            data: imageBase64,
+          },
+        });
+      }
+      return {
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts,
+      };
+    });
+
+    const fallbackModels = [...candidateModels, 'gemini-3.8-flash'];
+
+    for (const model of fallbackModels) {
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      const thinkingLevelStr = getThinkingLevelForModel(model, selectedLength);
+      const thinkingEnum =
+        thinkingLevelStr === 'minimal'
+          ? ThinkingLevel.MINIMAL
+          : thinkingLevelStr === 'medium'
+          ? ThinkingLevel.MEDIUM
+          : ThinkingLevel.LOW;
+
+      for (const withThinking of [true, false]) {
+        try {
+          const stream = await betaClient.models.generateContentStream({
+            model,
+            contents,
+            config: {
+              systemInstruction,
+              ...(signal ? { abortSignal: signal } : {}),
+              ...(withThinking ? { thinkingConfig: { thinkingLevel: thinkingEnum } } : {}),
+            },
+          });
+
+          let accumulatedText = '';
+          let emittedCharOffset = 0;
+          let firstTokenFired = false;
+
+          for await (const chunk of stream) {
+            if (signal?.aborted) break;
+            const deltaText = chunk.text || '';
+            if (deltaText) {
+              if (!firstTokenFired) {
+                firstTokenFired = true;
+                onFirstToken?.(Math.round(performance.now() - startTime));
+              }
+              accumulatedText += deltaText;
+              onChunk?.(accumulatedText);
+
+              if (onSentence) {
+                const pending = accumulatedText.slice(emittedCharOffset);
+                const match = pending.match(/^([\s\S]*?[.!?…])(?:\s+|\n+)/);
+                if (match && match[1].trim().length >= 18) {
+                  const sentence = match[1].trim();
+                  emittedCharOffset += match[0].length;
+                  onSentence(sentence);
+                }
+              }
+            }
+            if (chunk.usageMetadata) {
+              const pTokens = Number(chunk.usageMetadata.promptTokenCount) || 0;
+              const cTokens = Number(chunk.usageMetadata.candidatesTokenCount) || 0;
+              if (pTokens > 0 || cTokens > 0) {
+                try {
+                  storage.addTokens(pTokens, cTokens);
+                } catch {}
+              }
+            }
+          }
+
+          if (accumulatedText.trim()) {
+            const finalized = ensureCompleteSentence(accumulatedText);
+            if (onSentence) {
+              const remainder = finalized.slice(emittedCharOffset).trim();
+              if (remainder) {
+                onSentence(remainder);
+              }
+            }
+            return finalized;
+          }
+        } catch (err: any) {
+          if (err?.name === 'AbortError') throw err;
+          const parsed = extractGeminiErrorMessage(err);
+          lastErrorMessage = parsed.message;
+          console.warn(`[Gemini Chat Fallback] Échec ${model} (thinking=${withThinking}):`, parsed.message);
+          if (parsed.isAuthError) {
+            throw new Error(parsed.message);
+          }
+        }
+      }
+    }
+
+    throw new Error(
+      lastErrorMessage || "Impossible de joindre l'API Gemini après plusieurs tentatives."
+    );
   },
 
   /**
-   * Synthèse vocale en STREAMING PCM temps réel (audio/l16 24kHz mono) via Interactions API v1beta.
-   * Utilise gemini-3.8-flash-lite-tts en priorité (latence minimale), avec repli sur gemini-3.8-flash-tts.
-   * Retourne true si au moins un paquet audio a été streamé.
+   * Synthèse vocale en STREAMING PCM temps réel (audio/l16 24kHz mono) via Interactions API v1beta,
+   * avec repli automatique vers generateContentStream audio si nécessaire.
    */
   async streamSpeech({
     text,
@@ -263,14 +489,12 @@ export const geminiClient = {
 
     const { resolvedVoiceId, isCustomVoice, effectiveStyle } = resolveVoiceDetails(voice, style);
 
-    const { GoogleGenAI } = await import('@google/genai');
-    // v1beta requis pour TTS streaming sur Interactions API
+    const { GoogleGenAI, Modality } = await import('@google/genai');
     const client = new GoogleGenAI({
       apiKey: key,
       httpOptions: { apiVersion: 'v1beta' },
     });
 
-    // Priorité à gemini-3.8-flash-lite-tts (le plus rapide pour les agents vocaux), repli sur gemini-3.8-flash-tts
     const attempts: Array<{ model: string; voiceId: string; useStyle: boolean }> = [
       { model: 'gemini-3.8-flash-lite-tts', voiceId: resolvedVoiceId, useStyle: Boolean(effectiveStyle) },
       { model: 'gemini-3.8-flash-tts', voiceId: resolvedVoiceId, useStyle: Boolean(effectiveStyle) },
@@ -280,6 +504,7 @@ export const geminiClient = {
       attempts.push({ model: 'gemini-3.8-flash-lite-tts', voiceId: 'Aoede', useStyle: false });
     }
 
+    // 1) Voie principale : Interactions API v1beta streaming PCM audio/l16
     for (const attempt of attempts) {
       if (signal?.aborted) return false;
 
@@ -314,6 +539,7 @@ export const geminiClient = {
             },
             store: false,
             stream: true,
+            automatic_continuation: false,
           } as any,
           signal ? { fetchOptions: { signal } } : undefined
         );
@@ -334,7 +560,58 @@ export const geminiClient = {
         }
       } catch (err: any) {
         if (err?.name === 'AbortError') return false;
-        console.warn(`[Gemini TTS Stream] Échec ${attempt.model} (${attempt.voiceId}):`, err?.message || err);
+        const parsed = extractGeminiErrorMessage(err);
+        console.warn(`[Gemini TTS Stream] Échec ${attempt.model} (${attempt.voiceId}):`, parsed.message);
+        if (parsed.isAuthError) {
+          throw new Error(parsed.message);
+        }
+      }
+    }
+
+    // 2) Repli transparent : generateContentStream AUDIO (v1beta)
+    for (const attempt of attempts) {
+      if (signal?.aborted) return false;
+      try {
+        const isCustom =
+          attempt.voiceId.startsWith('voice_') ||
+          attempt.voiceId.startsWith('voicekey_') ||
+          attempt.voiceId.startsWith('voices/');
+        const voiceConfig: any = isCustom
+          ? { voice: attempt.voiceId }
+          : { prebuiltVoiceConfig: { voiceName: attempt.voiceId } };
+
+        const stream = await client.models.generateContentStream({
+          model: attempt.model,
+          contents: [{ role: 'user', parts: [{ text: cleanText }] }],
+          config: {
+            responseModalities: [Modality.AUDIO],
+            speechConfig: { voiceConfig },
+            ...(signal ? { abortSignal: signal } : {}),
+          },
+        });
+
+        let receivedAnyAudio = false;
+        for await (const chunk of stream) {
+          if (signal?.aborted) return receivedAnyAudio;
+          const parts = chunk.candidates?.[0]?.content?.parts || [];
+          for (const part of parts) {
+            if (part.inlineData?.data) {
+              receivedAnyAudio = true;
+              const mime = part.inlineData.mimeType || '';
+              const rateMatch = mime.match(/rate=(\d+)/);
+              const rate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+              onAudioChunk(part.inlineData.data, rate);
+            }
+          }
+        }
+
+        if (receivedAnyAudio) {
+          return true;
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return false;
+        const parsed = extractGeminiErrorMessage(err);
+        console.warn(`[Gemini TTS Fallback] Échec ${attempt.model}:`, parsed.message);
       }
     }
 

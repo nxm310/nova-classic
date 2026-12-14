@@ -404,14 +404,16 @@ ${promptText}`;
 
     try {
       const apiKey = storage.getApiKey();
-      const formattedHistory = newHistory.map((m, index) => {
-        // Pour le dernier message utilisateur, on injecte le texte complet avec le document
-        const isLatest = index === newHistory.length - 1;
-        return {
-          role: m.role as 'user' | 'assistant',
-          content: isLatest ? fullPromptForGemini : m.content,
-        };
-      });
+      const formattedHistory = newHistory
+        .filter((m) => !m.id.endsWith('_err'))
+        .map((m, index, arr) => {
+          // Pour le dernier message utilisateur, on injecte le texte complet avec le document
+          const isLatest = index === arr.length - 1;
+          return {
+            role: m.role as 'user' | 'assistant',
+            content: isLatest ? fullPromptForGemini : m.content,
+          };
+        });
 
       const assistantMessageId = 'msg_' + Date.now() + '_a';
       let measuredTtftMs: number | undefined;

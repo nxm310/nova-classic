@@ -12,9 +12,26 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.0.0',
+    version: '2.0.1',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Correctif API 400 : Normalisation Historique, Repli Stream & Erreurs Claires',
+    highlights: [
+      {
+        category: '🛠️ Résolution Erreur 400 Interactions API',
+        description:
+          "Normalisation stricte de l'historique multi-tours (filtrage des erreurs passées, alternance user/model garantie), désactivation de automatic_continuation et repli automatique transparent vers generateContentStream (v1beta).",
+      },
+      {
+        category: '🔍 Décodage Exact des Erreurs Google API',
+        description:
+          "Extraction du vrai message retourné par Google dans le corps JSON SSE (ex: clé API invalide ou quota), fini le message générique 400 httpMeta.",
+      },
+    ],
+  },
+  {
+    version: '2.0.0',
+    date: '14 Décembre 2026',
     title: 'Refonte Ultra-Faible Latence : Gemini 4 Live PCM Natif & TTS Streamé',
     highlights: [
       {
