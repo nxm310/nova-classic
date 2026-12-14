@@ -4,83 +4,15 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
-## [v2.6.0] — 2026-12-14
-
-### 🎙️ Réparation Complète des Micros (Chrome, Safari & Application Installée PWA)
-* **Appel Direct (`geminiLiveClient.ts`, `pcmAudioEngine.ts`, `promptBuilder.ts`)** :
-  * Suppression de `sendClientContent({ turnComplete: false })` à l'ouverture du WebSocket (qui laissait un tour manuel ouvert et empêchait le serveur d'écouter le flux micro `realtimeInput.audio` dès qu'un historique de chat existait) ; l'historique récent est désormais injecté proprement dans `systemInstruction`.
-  * Appel de `getUserMedia` avant l'instanciation de l'`AudioContext` en alignant le `sampleRate` sur la piste matérielle active (évite le silence/mismatch sur macOS & AirPods) et suppression de toute écriture `'playback'` sur `navigator.audioSession`.
-  * Ajout d'un **VU-mètre vert en direct** dans le bouton *Micro actif* pour visualiser immédiatement la captation de la voix.
-* **Dictée Vocale du Chat (`page.tsx`, `geminiClient.ts`, `audio.ts`)** :
-  * Appel 100 % synchrone de `SpeechRecognition.start()` (zéro `await` avant) + **repli automatique universel `MediaRecorder` + transcription audio Gemini** (avec détection de silence 1,5 s) fonctionnant dans les applications PWA installées sur Mac/iPhone ainsi que sur Safari et Chrome.
-
-### 👩🏻‍🦰 Vrai Avatar Humain 3D Intégral (`public/nova-avatar.glb`, `Avatar3DCanvas.tsx`)
-* **Modèle 3D Complet Avaturn T2 (72 Blendshapes ARKit + Visèmes Oculus)** :
-  * Vraie tête 3D opaque, vraies dents 3D (`Teeth_Mesh`), vraie langue 3D (`Tongue_Mesh`), vrais globes oculaires & cils 3D, cheveux 3D et squelette complet (`Head`, `Neck`, `LeftEye`, `RightEye`) — plus aucun trou ni transparence à l'ouverture de la bouche.
-* **Calibration Lip-Sync & Éclairage** :
-  * Suppression du cumul `jawOpen + mouthOpen + viseme_aa` au profit d'un pilotage normalisé exclusif des visèmes Oculus sur la tête, les dents et la langue ; repositionnement latéral des rim lights pour éviter toute fuite lumineuse arrière.
-
----
-
-## [v2.5.0] — 2026-12-14
-
-### 🎬 Vrai Portrait 3D Réaliste Animé Intégré (`public/nova-avatar.glb`)
-* **Maillage 3D Sculpté & Texturé (12 565 sommets, 13 242 triangles)** :
-  * Remplacement définitif de la superposition de points par un vrai modèle 3D `.GLB` chargé automatiquement dans Three.js (`Avatar3DCanvas.tsx`) avec éclairage cinéma 3 points + rim light dynamique calée sur le thème.
-* **14 Morph Targets ARKit / Oculus Intégrés** :
-  * Couture labiale séparée physiquement + cavité buccale interne pour un vrai lip-sync vocal (`jawOpen`, `viseme_aa`, `viseme_O`, `viseme_E`, `mouthFunnel`, `mouthStretchLeft/Right`), vrai clignement des paupières (`eyeBlinkLeft/Right`), sourires (`mouthSmileLeft/Right`) et sourcils (`browInnerUp`, `browDownLeft/Right`).
-* **Zéro Points sur le Visage** :
-  * `JarvisParticleCanvas` passe automatiquement en mode `auraOnly` pour afficher uniquement les anneaux HUD JARVIS rotatifs et les symboles latéraux autour du visage 3D réaliste.
-
----
-
-## [v2.4.1] — 2026-12-14
-
-### 🎙️ Correctif Micro Universel (Safari & Chrome, Chat + Appel Direct)
-* **AudioContext Synchrone & Chien de Garde ScriptProcessor (`pcmAudioEngine.ts`, `geminiLiveClient.ts`)** :
-  * Création et reprise synchrone de l'`AudioContext` micro dès le clic utilisateur (avant `await getUserMedia()`) + lancement parallèle avec le lecteur et le WebSocket.
-  * Chien de garde 900 ms qui bascule automatiquement sur `ScriptProcessorNode` si `AudioWorklet` (Blob) ne produit pas de trame.
-* **AudioSession Non-Bloquante (`audio.ts`, `page.tsx`)** :
-  * Utilisation de `'play-and-record'` pendant l'Appel Direct et la dictée vocale Chat, et `'auto'` (jamais `'playback'`) hors appel pour éviter tout blocage matériel du micro sur Safari macOS/iOS.
-
-### ✨ Visage Détouré Net + Surcouche 45 000 Particules JARVIS
-* **Calque Portrait Détouré Semi-Opaque (`public/nova-face-holo.png`, `JarvisParticleCanvas.tsx`)** :
-  * Portrait de face détouré avec contour fondu doux centré sous les 45 000 particules WebGL en mode `mix-blend-screen`, animé en respiration et luminosité vocale 60 fps pour rendre le visage immédiatement net et reconnaissable.
-
----
-
-## [v2.4.0] — 2026-12-14
-
-### 🎬 Moteur Avatar 3D Réaliste (.GLB · Three.js · 52 Blendshapes ARKit)
-* **Support Natif Avaturn / KeenTools FaceBuilder / Ready Player Me (`Avatar3DCanvas.tsx`, `avatarStorage.ts`)** :
-  * Import en 1 clic de n'importe quel modèle `.glb` / `.gltf` depuis le nouveau menu **Avatar 3D** de l'Appel Direct, sauvegardé de façon permanente dans IndexedDB (supporte les fichiers volumineux hors-ligne).
-  * Éclairage cinéma 3 points (Key chaude, Fill douce, Rim Lights arrière dynamiques calées sur le thème et l'humeur) avec `ACESFilmicToneMapping` et cadrage portrait automatique (corps complet Avaturn T2 ou tête seule FaceBuilder).
-* **Animation Faciale 52 Blendshapes ARKit + Visèmes Oculus** :
-  * Lip-sync multi-bandes FFT 60 fps sur la voix PCM de Gemini 4 Live (`jawOpen`, `viseme_aa/O/E/SS`, `mouthFunnel`, `mouthStretch`), clignement naturel des yeux (`eyeBlinkLeft/Right`), micro-saccades du regard, expressions d'humeur et mouvements d'os `Head`/`Neck`.
-* **Synergie Aura Particules JARVIS (`auraOnly`)** :
-  * Dès qu'un avatar `.glb` est chargé, la couche WebGL bascule en mode `auraOnly` pour conserver uniquement les anneaux HUD rotatifs, la poussière stellaire et les symboles flottants latéraux autour de ton avatar 3D.
-
----
-
-## [v2.3.1] — 2026-12-14
-
-### 🧬 Nouveau Portrait Holographique de Face (45 000 Particules)
-* **Détourage & Modélisation 3D Haute Fidélité (`public/nova-portrait.bin`)** :
-  * Remplacement du nuage 3D par le nouveau portrait bien de face (38 000 points visage/cheveux/épaules + 7 000 points d'anneaux HUD JARVIS synthétisés), avec détourage automatique de l'arrière-plan et préservation du contraste tonal (pupilles, iris, cils, sourcils, nez, lèvres et mèches ondulées).
-* **Calibration Faciale WebGL (`JarvisParticleCanvas.tsx`)** :
-  * Recalage exact des lignes de clignement des yeux (`eyeMidY = 0.197`) et d'articulation vocale des lèvres (`mouthMidY = -0.311`) pour le nouveau visage de face.
-
----
-
 ## [v2.3.0] — 2026-12-14
 
-### 🧬 Hologramme 3D Haute Densité de Nova (45 000 Particules)
-* **Portrait 3D Pré-calculé Ultra-Détaillé (`public/nova-portrait.bin`)** :
-  * 45 000 particules 3D sur desktop (25 500 sur mobile) générées depuis le portrait cybernétique cyan & or avec détection de contours Sobel, conservation des couleurs authentiques (iris bleu glacé, circuits dorés) et relief anatomique 3D.
-* **Animation Faciale & Corporelle Vivante (`JarvisParticleCanvas.tsx`)** :
-  * Nova est désormais la priorité absolue et reste toujours intacte au centre de la scène : respiration douce des épaules, parallaxe 3D naturelle de la tête, clignement périodique des yeux, lip-sync vocal temps réel sur les lèvres, ondulation des mèches de cheveux et ondes énergétiques parcourant ses circuits.
-* **Symboles Glissés de Temps en Temps dans l'Aura HUD (`ConversationModal.tsx`)** :
-  * Cadence apaisée (toutes les 11–18s en conversation vocale) : les 7 000 particules de l'aura HUD matérialisent les symboles, emojis, mots-clés ou images sur le côté droit (ou halo supérieur sur mobile) sans jamais interrompre ni effacer le visage de Nova.
+### 🌈 16 Thèmes Couleurs, 10 Expressions d'Humeur & Tous les Emojis 3D en Vraies Couleurs
+* **16 Thèmes Chromatiques (`particleShapes.ts`, `JarvisParticleCanvas.tsx`)** :
+  * Ajout de **Prisme Arc-en-ciel** (dégradé spectral animé temps réel dans le shader GLSL), **Coucher de Soleil**, **Émeraude**, **Rubis Écarlate**, **Or Royal**, **Améthyste** et **Ultraviolet**.
+* **10 Expressions d'Humeur Détectées en Temps Réel** :
+  * Ajout de **Magie**, **Nostalgie**, **Pétillant**, **Triomphe** et **Harmonie** aux côtés de JARVIS, Émotion, Créatif, Serein et Intense.
+* **Nuage de Points 3D Universel pour Tous les Emojis** :
+  * Extraction des **vraies couleurs RGB** (`aTargetColor` + `uColorMix`) pour les emojis et photos, plancher lumineux pour les détails sombres (🐼, 🕶️, 🐧), support complet des drapeaux (`🇫🇷`), touches et séquences ZWJ, plus 120+ expressions parlées FR/EN et un sélecteur rapide dans le menu **Thèmes**.
 
 ---
 

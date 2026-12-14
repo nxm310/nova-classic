@@ -8,16 +8,10 @@ import {
   JarvisParticleCanvas,
   JarvisParticleHandle,
 } from '@/components/JarvisParticleCanvas';
-import { Avatar3DCanvas, Avatar3DModelInfo } from '@/components/Avatar3DCanvas';
-import {
-  StoredAvatar3D,
-  clearAvatar3D,
-  loadAvatar3D,
-  saveAvatar3DFile,
-} from '@/lib/avatarStorage';
 import {
   MOOD_PALETTES,
   PARTICLE_THEMES,
+  QUICK_TEST_EMOJIS,
   ParticleMood,
   ParticleThemeId,
   detectEmojiVisual,
@@ -48,10 +42,6 @@ import {
   Maximize2,
   Minimize2,
   Palette,
-  Box,
-  Upload,
-  Trash2,
-  ExternalLink,
 } from 'lucide-react';
 
 export type LiveCallState = LiveConnectionState;
@@ -126,36 +116,6 @@ async function compressImageFileToJpeg(file: File): Promise<{ base64: string; da
 
 const PARTICLE_THEME_STORAGE_KEY = 'nova_particle_theme_v1';
 
-function resolveDefaultAvatarUrl(): string {
-  if (typeof window === 'undefined') return '/nova-avatar.glb';
-  if (window.location.pathname.startsWith('/nova-classic')) {
-    return '/nova-classic/nova-avatar.glb';
-  }
-  return '/nova-avatar.glb';
-}
-
-let cachedDefaultAvatarPromise: Promise<StoredAvatar3D | null> | null = null;
-async function loadDefaultBuiltInAvatar3D(): Promise<StoredAvatar3D | null> {
-  if (cachedDefaultAvatarPromise) return cachedDefaultAvatarPromise;
-  cachedDefaultAvatarPromise = (async () => {
-    try {
-      let res = await fetch(resolveDefaultAvatarUrl());
-      if (!res.ok) res = await fetch('./nova-avatar.glb');
-      if (!res.ok) return null;
-      const buffer = await res.arrayBuffer();
-      return {
-        name: 'Portrait 3D Réaliste (intégré)',
-        size: buffer.byteLength,
-        updatedAt: Date.now(),
-        buffer,
-      };
-    } catch {
-      return null;
-    }
-  })();
-  return cachedDefaultAvatarPromise;
-}
-
 function loadSavedParticleTheme(): ParticleThemeId {
   if (typeof window === 'undefined') return 'auto';
   try {
@@ -175,7 +135,6 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
   liveTranscript,
   lastReply,
   lastLatencyMs,
-  audioLevels,
   notice,
   errorMsg,
   onInterrupt,
@@ -194,12 +153,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
   const [inputText, setInputText] = useState('');
   const [isCinemaMode, setIsCinemaMode] = useState(false);
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
-  const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false);
-  const [avatar3D, setAvatar3D] = useState<StoredAvatar3D | null>(null);
-  const [isCustomAvatar, setIsCustomAvatar] = useState(false);
-  const [avatarInfo, setAvatarInfo] = useState<Avatar3DModelInfo | null>(null);
-  const [avatarError, setAvatarError] = useState<string | null>(null);
-  const [isAvatarLoading, setIsAvatarLoading] = useState(false);
+  const [customEmojiInput, setCustomEmojiInput] = useState('');
   const [particleTheme, setParticleTheme] = useState<ParticleThemeId>(loadSavedParticleTheme);
   const [activeMood, setActiveMood] = useState<ParticleMood>(() =>
     getBaseMoodForPreset(profile.presetId)
@@ -208,30 +162,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const glbInputRef = useRef<HTMLInputElement | null>(null);
   const particleRef = useRef<JarvisParticleHandle | null>(null);
-
-  // Charger automatiquement l'avatar 3D (.GLB) sauvegardé en IndexedDB, ou le portrait 3D réaliste intégré par défaut
-  useEffect(() => {
-    if (!isOpen) return;
-    let cancelled = false;
-    loadAvatar3D().then(async (stored) => {
-      if (cancelled) return;
-      if (stored) {
-        setAvatar3D(stored);
-        setIsCustomAvatar(true);
-      } else {
-        const builtIn = await loadDefaultBuiltInAvatar3D();
-        if (!cancelled && builtIn) {
-          setAvatar3D(builtIn);
-          setIsCustomAvatar(false);
-        }
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen]);
 
   const handleSelectTheme = (themeId: ParticleThemeId) => {
     setParticleTheme(themeId);
@@ -239,35 +170,6 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
     try {
       window.localStorage.setItem(PARTICLE_THEME_STORAGE_KEY, themeId);
     } catch {}
-  };
-
-  const handleGlbPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setAvatarError(null);
-    setIsAvatarLoading(true);
-    try {
-      const saved = await saveAvatar3DFile(file);
-      setAvatarInfo(null);
-      setAvatar3D(saved);
-      setIsCustomAvatar(true);
-      setIsAvatarMenuOpen(false);
-    } catch (err: any) {
-      setAvatarError(err?.message || "Impossible d'importer ce fichier .GLB.");
-    } finally {
-      setIsAvatarLoading(false);
-    }
-  };
-
-  const handleRemoveAvatar = async () => {
-    await clearAvatar3D();
-    setAvatarInfo(null);
-    setAvatarError(null);
-    const builtIn = await loadDefaultBuiltInAvatar3D();
-    setAvatar3D(builtIn);
-    setIsCustomAvatar(false);
-    setIsAvatarMenuOpen(false);
   };
 
   // Anti-spam / cooldown pour garder les apparitions de visuels vraiment subreptices et élégantes
@@ -310,10 +212,9 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
       }, 22000);
     }
 
-    // 2. Cascade visuelle occasionnelle ("de temps en temps") : Nova reste toujours prioritaire au centre,
-    //    et l'aura HUD glisse subrepticement un symbole (forme 3D, emoji ou mot-clé) à côté d'elle.
+    // 2. Cascade visuelle subreptice : Emoji direct -> Forme 3D -> Emoji mot-clé -> Mot-clé texte holographique
     const now = performance.now();
-    if (now - lastTriggerAtRef.current < 11000) return;
+    if (now - lastTriggerAtRef.current < 4800) return;
 
     const primaryText = liveTranscript.trim() || lastReply.trim();
     const secondaryText = liveTranscript.trim() ? lastReply.trim() : '';
@@ -337,7 +238,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
         }
       }
 
-      if (shapeMatch.id !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 24000) {
+      if (shapeMatch.id !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 12000) {
         lastTriggerAtRef.current = now;
         lastShapeIdRef.current = shapeMatch.id;
         if (shapeMatch.suggestedMood) {
@@ -356,7 +257,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
 
     if (emojiMatch) {
       const emojiKey = `emoji:${emojiMatch.emoji}`;
-      if (emojiKey !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 22000) {
+      if (emojiKey !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 11000) {
         lastTriggerAtRef.current = now;
         lastShapeIdRef.current = emojiKey;
         if (emojiMatch.suggestedMood) {
@@ -369,13 +270,13 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
       }
     }
 
-    // 2c. Repli intelligent (plus rare : toutes les 18s max) : mot-clé saillant en typographie holographique
-    if (now - lastTriggerAtRef.current >= 18000) {
+    // 2c. Repli intelligent : projeter un mot-clé marquant de la phrase en particules holographiques 3D
+    if (now - lastTriggerAtRef.current >= 6500) {
       const fallbackWord =
         extractFallbackKeyword(primaryText) || extractFallbackKeyword(secondaryText);
       if (fallbackWord) {
         const wordKey = `word:${fallbackWord}`;
-        if (wordKey !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 30000) {
+        if (wordKey !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 16000) {
           lastTriggerAtRef.current = now;
           lastShapeIdRef.current = wordKey;
           particleRef.current?.triggerKeyword(fallbackWord);
@@ -486,29 +387,15 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
       role="dialog"
       aria-modal="true"
     >
-      {/* SCÈNE PLEIN ÉCRAN WEBGL 3D PARTICULES / AURA HUD JARVIS */}
+      {/* SCÈNE PLEIN ÉCRAN WEBGL 3D PARTICULES JARVIS */}
       <JarvisParticleCanvas
         ref={particleRef}
         callState={callState}
         mood={activeMood}
         theme={particleTheme}
         isMuted={isMuted}
-        auraOnly={Boolean(avatar3D)}
         onActiveVisualChange={setActiveVisualLabel}
       />
-
-      {/* VRAI AVATAR 3D .GLB CINÉMATIQUE (THREE.JS + 52 BLENDSHAPES ARKIT) AU PREMIER PLAN */}
-      {avatar3D && (
-        <Avatar3DCanvas
-          glbBuffer={avatar3D.buffer}
-          callState={callState}
-          mood={activeMood}
-          theme={particleTheme}
-          isMuted={isMuted}
-          onModelInfo={setAvatarInfo}
-          onLoadError={(msg) => setAvatarError(msg)}
-        />
-      )}
 
       {/* Input image caché pour le bouton photo rapide */}
       <input
@@ -516,15 +403,6 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
         type="file"
         accept="image/*"
         onChange={handleImagePick}
-        className="hidden"
-      />
-
-      {/* Input .GLB caché pour l'import d'avatar 3D (Avaturn / KeenTools FaceBuilder / Ready Player Me) */}
-      <input
-        ref={glbInputRef}
-        type="file"
-        accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
-        onChange={handleGlbPick}
         className="hidden"
       />
 
@@ -604,132 +482,11 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
             <TelemetryWidget />
           </div>
 
-          {/* Bouton Avatar 3D (.GLB Avaturn / FaceBuilder + 52 Blendshapes ARKit) */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setIsAvatarMenuOpen((prev) => !prev);
-                setIsThemeMenuOpen(false);
-              }}
-              className={`p-2 rounded-xl border transition active:scale-95 flex items-center gap-1.5 text-xs ${
-                isAvatarMenuOpen || avatar3D
-                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                  : 'bg-white/5 border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
-              }`}
-              title="Importer ou gérer ton avatar 3D .GLB (Avaturn / KeenTools FaceBuilder)"
-            >
-              <Box className="w-4 h-4" />
-              <span className="hidden sm:inline text-[11px] font-medium">
-                {avatar3D ? 'Avatar 3D ON' : 'Avatar 3D'}
-              </span>
-            </button>
-
-            {isAvatarMenuOpen && (
-              <div className="absolute right-0 mt-2 w-72 sm:w-80 p-3 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-white/15 shadow-2xl z-30 animate-in fade-in zoom-in-95 duration-150 text-left">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] font-mono uppercase tracking-wider text-cyan-300 font-semibold">
-                    Avatar 3D (.GLB · ARKit)
-                  </span>
-                  {avatarInfo && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-mono text-emerald-300">
-                      {avatarInfo.blendshapeCount > 0
-                        ? `${avatarInfo.blendshapeCount} blendshapes`
-                        : 'Mesh 3D'}
-                    </span>
-                  )}
-                </div>
-
-                {avatar3D ? (
-                  <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 mb-2.5 space-y-1">
-                    <div className="text-xs font-semibold text-white truncate">
-                      {avatar3D.name}
-                    </div>
-                    <div className="text-[11px] text-slate-400 flex items-center justify-between">
-                      <span>{(avatar3D.size / (1024 * 1024)).toFixed(2)} Mo · Stocké en local</span>
-                      {avatarInfo?.hasLipSync && (
-                        <span className="text-emerald-300 font-medium">Lip-Sync ON</span>
-                      )}
-                    </div>
-                    {avatarInfo && !avatarInfo.hasLipSync && (
-                      <p className="text-[10px] text-amber-300/90 leading-snug pt-1">
-                        Modèle sans blendshapes ARKit : mouvement de tête actif. Utilise Avaturn (T2) ou Faceit pour le lip-sync des lèvres.
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-slate-300 leading-relaxed mb-2.5">
-                    Importe un vrai visage 3D <code className="text-cyan-300">.glb</code> pour un rendu cinéma éclairé avec lip-sync, clignement des yeux et expressions temps réel.
-                  </p>
-                )}
-
-                {avatarError && (
-                  <p className="text-[11px] text-rose-300 bg-rose-950/60 border border-rose-500/30 rounded-lg p-2 mb-2">
-                    {avatarError}
-                  </p>
-                )}
-
-                <div className="flex items-center gap-2 mb-3">
-                  <button
-                    type="button"
-                    onClick={() => glbInputRef.current?.click()}
-                    disabled={isAvatarLoading}
-                    className="flex-1 py-2 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-50"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{avatar3D ? 'Changer .GLB' : 'Importer .GLB'}</span>
-                  </button>
-                  {isCustomAvatar && (
-                    <button
-                      type="button"
-                      onClick={handleRemoveAvatar}
-                      className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/30 text-rose-300 transition active:scale-95"
-                      title="Revenir au portrait 3D réaliste intégré"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="border-t border-white/10 pt-2.5 space-y-1.5">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                    Créer ton visage 3D parfait (.GLB) :
-                  </div>
-                  <a
-                    href="https://avaturn.me"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] text-slate-200 transition"
-                  >
-                    <span>
-                      <strong className="text-cyan-300">Avaturn</strong> (Gratuit · 2 min · 52 ARKit)
-                    </span>
-                    <ExternalLink className="w-3 h-3 text-slate-400" />
-                  </a>
-                  <a
-                    href="https://keentools.io/products/facebuilder-for-blender"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] text-slate-200 transition"
-                  >
-                    <span>
-                      <strong className="text-purple-300">KeenTools FaceBuilder</strong> (Blender)
-                    </span>
-                    <ExternalLink className="w-3 h-3 text-slate-400" />
-                  </a>
-                </div>
-              </div>
-            )}
-          </div>
-
           {/* Sélecteur de Thèmes de Particules */}
           <div className="relative">
             <button
               type="button"
-              onClick={() => {
-                setIsThemeMenuOpen((prev) => !prev);
-                setIsAvatarMenuOpen(false);
-              }}
+              onClick={() => setIsThemeMenuOpen((prev) => !prev)}
               className={`p-2 rounded-xl border transition active:scale-95 flex items-center gap-1.5 text-xs ${
                 isThemeMenuOpen || particleTheme !== 'auto'
                   ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
@@ -742,12 +499,12 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
             </button>
 
             {isThemeMenuOpen && (
-              <div className="absolute right-0 mt-2 w-56 p-2 rounded-2xl bg-slate-950/92 backdrop-blur-xl border border-white/15 shadow-2xl z-30 animate-in fade-in zoom-in-95 duration-150">
-                <div className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center justify-between">
-                  <span>Thèmes Particules</span>
+              <div className="absolute right-0 mt-2 w-72 sm:w-80 p-2.5 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-white/15 shadow-2xl z-30 animate-in fade-in zoom-in-95 duration-150">
+                <div className="px-1.5 py-1 text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                  <span>16 Couleurs &amp; Thèmes</span>
                   <span>{selectedThemeMeta.emoji}</span>
                 </div>
-                <div className="grid grid-cols-1 gap-1 mt-1">
+                <div className="grid grid-cols-2 gap-1 mt-1 max-h-60 overflow-y-auto custom-scrollbar pr-0.5">
                   {PARTICLE_THEMES.map((t) => {
                     const isSelected = t.id === particleTheme;
                     return (
@@ -755,14 +512,14 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
                         key={t.id}
                         type="button"
                         onClick={() => handleSelectTheme(t.id)}
-                        className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left text-xs transition ${
+                        className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-xl text-left text-[11px] transition ${
                           isSelected
                             ? 'bg-white/15 text-white font-semibold border border-white/25'
                             : 'text-slate-300 hover:bg-white/10 hover:text-white border border-transparent'
                         }`}
                       >
                         <span
-                          className="w-4 h-4 rounded-full shrink-0 border border-white/30 shadow-sm"
+                          className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/30 shadow-sm"
                           style={{ background: t.swatch }}
                         />
                         <span className="flex-1 truncate">{t.label}</span>
@@ -770,6 +527,60 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
                       </button>
                     );
                   })}
+                </div>
+
+                {/* Aperçu rapide Emojis 3D en particules */}
+                <div className="mt-2 pt-2 border-t border-white/10">
+                  <div className="px-1 text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-1.5">
+                    Projeter un Emoji 3D
+                  </div>
+                  <div className="grid grid-cols-8 gap-1">
+                    {QUICK_TEST_EMOJIS.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => {
+                          lastTriggerAtRef.current = performance.now();
+                          lastShapeIdRef.current = `emoji:${em}`;
+                          particleRef.current?.triggerEmoji(em, em);
+                        }}
+                        className="h-7 rounded-lg bg-white/5 hover:bg-white/15 active:scale-90 transition flex items-center justify-center text-sm"
+                        title={`Projeter ${em} en particules`}
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const val = customEmojiInput.trim();
+                      if (!val) return;
+                      const match = detectEmojiVisual(val);
+                      if (match) {
+                        particleRef.current?.triggerEmoji(match.emoji, match.label);
+                      } else {
+                        particleRef.current?.triggerKeyword(val);
+                      }
+                      lastTriggerAtRef.current = performance.now();
+                      setCustomEmojiInput('');
+                    }}
+                    className="mt-1.5 flex items-center gap-1"
+                  >
+                    <input
+                      type="text"
+                      value={customEmojiInput}
+                      onChange={(e) => setCustomEmojiInput(e.target.value)}
+                      placeholder="Coller n'importe quel emoji ou mot..."
+                      className="flex-1 bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400/50 min-w-0"
+                    />
+                    <button
+                      type="submit"
+                      className="px-2 py-1 rounded-lg bg-cyan-600/80 hover:bg-cyan-500 text-white text-[11px] font-semibold transition shrink-0"
+                    >
+                      OK
+                    </button>
+                  </form>
                 </div>
               </div>
             )}
@@ -1001,7 +812,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
 
         {/* BOUTONS D'ACTION INFÉRIEURS FLOTTANTS */}
         <footer className="w-full max-w-md flex items-center justify-center gap-4 sm:gap-7 pt-1 pb-1">
-          {/* Bouton Mute Micro avec VU-mètre vert temps réel */}
+          {/* Bouton Mute Micro */}
           {onToggleMute && (
             <button
               type="button"
@@ -1012,24 +823,16 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
               title={isMuted ? 'Réactiver le microphone' : 'Couper le microphone'}
             >
               <div
-                className={`relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center border backdrop-blur-md transition-all shadow-xl overflow-hidden ${
+                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center border backdrop-blur-md transition-all shadow-xl ${
                   isMuted
                     ? 'bg-amber-950/80 border-amber-400/70 text-amber-300 ring-2 ring-amber-500/30'
-                    : (audioLevels?.input || 0) > 0.04
-                    ? 'bg-emerald-950/75 border-emerald-400/80 text-white ring-2 ring-emerald-400/40'
                     : 'bg-black/55 hover:bg-white/10 border-white/15 text-slate-200 hover:text-white'
                 }`}
               >
-                {!isMuted && (audioLevels?.input || 0) > 0.01 && (
-                  <div
-                    className="absolute bottom-0 left-0 right-0 bg-emerald-400/30 transition-all duration-75 pointer-events-none"
-                    style={{ height: `${Math.min(100, Math.round((audioLevels?.input || 0) * 120))}%` }}
-                  />
-                )}
                 {isMuted ? (
-                  <MicOff className="relative z-10 w-5 h-5 sm:w-6 sm:h-6" />
+                  <MicOff className="w-5 h-5 sm:w-6 sm:h-6" />
                 ) : (
-                  <Mic className="relative z-10 w-5 h-5 sm:w-6 sm:h-6 text-emerald-400" />
+                  <Mic className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-400" />
                 )}
               </div>
               <span className="font-semibold text-[11px]">

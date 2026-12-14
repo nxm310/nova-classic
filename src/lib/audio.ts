@@ -26,26 +26,38 @@ let liveAudioSessionActive = false;
  * (indispensable sur Safari macOS/iOS 17+ où le mode "playback" bloque getUserMedia avec
  * "AudioSession category is not compatible with audio capture").
  */
-/**
- * Prépare la session audio Safari macOS/iOS en mode 'play-and-record' juste avant l'ouverture d'un micro.
- * Ne rétrograde JAMAIS vers 'playback' ensuite, car Safari bloque getUserMedia et SpeechRecognition en mode 'playback'.
- */
 export const setLiveAudioSessionActive = (active: boolean) => {
   liveAudioSessionActive = active;
-  if (active && typeof navigator !== 'undefined' && 'audioSession' in navigator) {
+  if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
     try {
       const audioSession = (navigator as any).audioSession;
-      if (audioSession && audioSession.type !== 'play-and-record') {
-        audioSession.type = 'play-and-record';
+      const targetType = active ? 'play-and-record' : 'playback';
+      if (audioSession.type !== targetType) {
+        audioSession.type = targetType;
       }
-    } catch {}
+    } catch {
+      // Certains navigateurs peuvent ignorer ou restreindre l'écriture
+    }
   }
 };
 
+/**
+ * Configure la session audio iOS en mode "playback" (multimédia / musique)
+ * pour éviter qu'iOS ne bascule sur le canal "appel téléphonique" (combiné / earpiece)
+ * et garantit l'utilisation de la barre de volume média standard.
+ * Ne rétrograde jamais vers "playback" tant qu'un appel vocal Live est actif.
+ */
 export const enforceMediaAudioSession = () => {
-  // Ne jamais forcer 'playback' sur navigator.audioSession : cela verrouille le microphone sur Safari macOS/iOS 17+ et PWA.
-  if (liveAudioSessionActive) {
-    setLiveAudioSessionActive(true);
+  if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
+    try {
+      const audioSession = (navigator as any).audioSession;
+      const desiredType = liveAudioSessionActive ? 'play-and-record' : 'playback';
+      if (audioSession.type !== desiredType) {
+        audioSession.type = desiredType;
+      }
+    } catch (e) {
+      // Certains navigateurs peuvent ignorer ou restreindre l'écriture
+    }
   }
 };
 
@@ -374,8 +386,7 @@ export const audioManager = {
   createSpeechRecognition(
     onResult: (transcript: string) => void,
     onError: (err: any) => void,
-    onEnd: () => void,
-    onInterim?: (interimTranscript: string) => void
+    onEnd: () => void
   ): any | null {
     if (typeof window === 'undefined') return null;
 
@@ -387,32 +398,17 @@ export const audioManager = {
     const recognition = new SpeechRecognition();
     recognition.lang = 'fr-FR';
     recognition.continuous = false;
-    recognition.interimResults = true;
+    recognition.interimResults = false;
     recognition.maxAlternatives = 1;
 
-    let latestTranscript = '';
-    let emittedFinal = false;
+    let hasResult = false;
 
     recognition.onresult = (event: any) => {
       try {
-        let interim = '';
-        let finalTxt = '';
-        for (let i = 0; i < (event.results?.length || 0); i++) {
-          const res = event.results[i];
-          const txt = res?.[0]?.transcript || '';
-          if (res.isFinal) {
-            finalTxt += txt;
-          } else {
-            interim += txt;
-          }
-        }
-        latestTranscript = (finalTxt || interim).trim();
-        if (latestTranscript && onInterim) {
-          onInterim(latestTranscript);
-        }
-        if (finalTxt.trim() && !emittedFinal) {
-          emittedFinal = true;
-          onResult(finalTxt.trim());
+        const transcript = event.results?.[0]?.[0]?.transcript || '';
+        if (transcript) {
+          hasResult = true;
+          onResult(transcript);
         }
       } catch (e) {
         console.warn('[Speech] Erreur parsing transcription:', e);
@@ -420,16 +416,13 @@ export const audioManager = {
     };
 
     recognition.onerror = (event: any) => {
+      // Ignorer l'erreur non-bloquante 'no-speech' fréquente sur iOS quand l'utilisateur ne parle pas tout de suite
       if (event.error !== 'no-speech') {
         onError(event.error);
       }
     };
 
     recognition.onend = () => {
-      if (!emittedFinal && latestTranscript) {
-        emittedFinal = true;
-        onResult(latestTranscript);
-      }
       onEnd();
     };
 

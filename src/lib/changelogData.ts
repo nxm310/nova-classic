@@ -12,125 +12,20 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.6.0',
-    date: '14 Décembre 2026',
-    isLatest: true,
-    title: 'Vrai Avatar Humain 3D Complet (72 Blendshapes, Dents & Yeux 3D) + Micro Universel (Chrome, Safari & PWA)',
-    highlights: [
-      {
-        category: '🎙️ Correctif Définitif Micros (Chrome, Safari & Application Installée PWA)',
-        description:
-          "Suppression du tour clientContent ouvert qui bloquait l'écoute serveur, alignement matériel du sampleRate micro sur macOS/AirPods, VU-mètre vert temps réel sur le bouton Micro, et repli MediaRecorder + transcription Gemini automatique pour la dictée en PWA/Safari.",
-      },
-      {
-        category: '👩🏻‍🦰 Vrai Avatar Humain 3D Complet Intégré (Avaturn T2 · 72 Blendshapes)',
-        description:
-          "Remplacement du maillage photo 2.5D par un vrai modèle humain 3D intégral (vraie tête 3D, vraies dents 3D, vraie langue 3D, vrais yeux & cils 3D, cheveux ondulés 3D) : aucune transparence quand elle ouvre la bouche.",
-      },
-      {
-        category: '🗣️ Lip-Sync Visèmes Oculus Normalisés & Éclairage Sans Fuite',
-        description:
-          "Pilotage exclusif et normalisé des visèmes Oculus (viseme_aa/O/E/SS/PP) synchronisés sur la tête, les dents et la langue sans sur-ouverture, éclairage portrait 85 mm latéral doux et aura HUD JARVIS procédurale instantanée (0 Ko).",
-      },
-    ],
-  },
-  {
-    version: '2.5.0',
-    date: '14 Décembre 2026',
-    title: 'Portrait 3D Réaliste Animé Intégré (.GLB · 14 Morph Targets ARKit) — Zéro Points sur le Visage',
-    highlights: [
-      {
-        category: '🎬 Vrai Maillage 3D Texturé & Sculpté Intégré (nova-avatar.glb)',
-        description:
-          "Chargement automatique d'un vrai visage 3D lisse (12 565 sommets, 13 242 triangles) éclairé en studio 3 points avec rim light dynamique — plus aucun nuage de points superposé sur le visage.",
-      },
-      {
-        category: '👄 Lèvres Séparées Physiquement, Clignement Réel & Sourire',
-        description:
-          "14 morph targets ARKit/Oculus intégrés : la bouche s'ouvre réellement en lip-sync sur la voix (avec cavité buccale ombrée), les paupières supérieures clignent physiquement, les sourcils et le sourire réagissent à l'humeur et la tête bouge en 3D.",
-      },
-      {
-        category: '🌌 Aura JARVIS & Symboles Latéraux Purs',
-        description:
-          "Les anneaux HUD rotatifs et les symboles occasionnels gravitent proprement autour du visage 3D sans jamais l'encombrer, et tu peux toujours importer ton propre .GLB (Avaturn / FaceBuilder) en 1 clic.",
-      },
-    ],
-  },
-  {
-    version: '2.4.1',
-    date: '14 Décembre 2026',
-    title: 'Correctif Micro Universel (Safari & Chrome) + Visage Net & Particules 45k',
-    highlights: [
-      {
-        category: '🎙️ Correctif Micro Chat & Appel Direct (Safari & Chrome)',
-        description:
-          "Création synchrone de l'AudioContext avant getUserMedia(), mode AudioSession 'auto' hors appel (ne verrouille plus le micro Safari), chien de garde ScriptProcessor automatique si AudioWorklet ne répond pas et support complet dictée vocale Chat.",
-      },
-      {
-        category: '✨ Visage Détouré Net Sous les 45 000 Particules JARVIS',
-        description:
-          "Ajout d'un calque portrait détouré semi-opaque à bords fondus respirant avec la voix, sublimé par les 45 000 particules lumineuses WebGL en mode Screen, les anneaux HUD rotatifs et les symboles flottants.",
-      },
-    ],
-  },
-  {
-    version: '2.4.0',
-    date: '14 Décembre 2026',
-    title: 'Moteur Avatar 3D Réaliste (.GLB · Three.js · 52 Blendshapes ARKit) + Aura JARVIS',
-    highlights: [
-      {
-        category: '🎬 Vrai Visage 3D Réaliste (.GLB Avaturn / KeenTools FaceBuilder)',
-        description:
-          "Intégration de Three.js (GLTFLoader + DRACOLoader) avec éclairage studio cinéma 3 points + rim light dynamique calée sur le thème, cadrage portrait automatique (corps complet ou tête seule) et stockage IndexedDB permanent.",
-      },
-      {
-        category: '🗣️ Animation 52 Blendshapes ARKit & Visèmes Oculus en Temps Réel',
-        description:
-          "Lip-sync multi-bandes FFT 60 fps synchronisé sur la voix de Gemini 4 Live, clignement naturel des yeux, micro-saccades du regard, expressions d'humeur (sourire, attention, sérénité) et mouvements doux de la tête.",
-      },
-      {
-        category: '🌌 Aura Particules & Symboles JARVIS Autour de l’Avatar',
-        description:
-          "Lorsque ton avatar .GLB est actif, les particules basculent automatiquement en aura cosmique + anneaux HUD rotatifs + symboles flottants latéraux pour mettre le visage 3D parfaitement en valeur.",
-      },
-    ],
-  },
-  {
-    version: '2.3.1',
-    date: '14 Décembre 2026',
-    title: 'Nouveau Visage Holographique de Face (45 000 Points) : Regard, Lip-Sync & Halo HUD',
-    highlights: [
-      {
-        category: '🧬 Portrait de Face 3D Haute Fidélité (45 000 Particules)',
-        description:
-          "Remplacement du modèle par ton portrait de face détouré automatiquement du décor, avec ombrage tonal fidèle (iris, pupilles, sourcils, nez, sourire, ondulations de cheveux) et relief 3D anatomique.",
-      },
-      {
-        category: '👁️ Calibration Précise Yeux, Lèvres & Anneaux HUD',
-        description:
-          "Alignement exact du clignement des paupières et de l'articulation vocale des lèvres sur les coordonnées du portrait de face, entouré d'anneaux HUD JARVIS rotatifs qui matérialisent de temps en temps les symboles.",
-      },
-    ],
-  },
-  {
     version: '2.3.0',
     date: '14 Décembre 2026',
-    title: 'Hologramme 3D Haute Densité de Nova (45 000 Points) : Yeux, Lèvres & HUD Vivant',
+    isLatest: true,
+    title: '16 Couleurs & Thèmes, 10 Expressions d’Humeur & Tous les Emojis 3D en Couleurs',
     highlights: [
       {
-        category: '🧬 Portrait Holographique 3D Haute Densité (45 000 Particules)',
+        category: '🌈 16 Couleurs & Thèmes (dont Prisme Arc-en-ciel Spectral)',
         description:
-          "Modélisation fidèle du personnage cybernétique cyan & or en 45 000 points 3D (25 500 sur mobile) avec relief anatomique réel, circuits lumineux et anneaux HUD rotatifs en 60 fps WebGL.",
+          "7 nouveaux thèmes chromatiques (Prisme Arc-en-ciel, Coucher de Soleil, Émeraude, Rubis Écarlate, Or Royal, Améthyste, Ultraviolet) et 5 nouvelles humeurs expressives (Magie, Nostalgie, Pétillant, Triomphe, Harmonie).",
       },
       {
-        category: '👁️ Animation Vivante : Clignement, Lip-Sync Vocal & Cheveux',
+        category: '✨ Tous les Emojis Unicode en Particules 3D Couleurs',
         description:
-          "Nova devient la priorité absolue de la scène : respiration douce, parallaxe 3D de la tête, clignement naturel des yeux, articulation des lèvres synchronisée à sa voix et mèches de cheveux ondulant sur les aigus.",
-      },
-      {
-        category: '✨ Symboles Glissés en Hologramme Latéral',
-        description:
-          "De temps en temps, les 7 000 particules de l'aura HUD esquissent un symbole (forme 3D, emoji, mot-clé ou photo) à côté d'elle sans jamais effacer ni masquer son visage.",
+          "Chaque emoji Unicode (y compris drapeaux 🇫🇷, séquences ZWJ, tons de peau et 120+ expressions parlées) est rasterisé avec ses vraies couleurs RGB en nuage de points 3D dans le shader WebGL, avec grille de test rapide dans le menu Thèmes.",
       },
     ],
   },
