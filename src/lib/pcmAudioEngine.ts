@@ -87,6 +87,40 @@ class Pcm16RecorderProcessor extends AudioWorkletProcessor {
 registerProcessor('pcm16-recorder-processor', Pcm16RecorderProcessor);
 `;
 
+export interface AudioSpectrum {
+  level: number;
+  bass: number;
+  mid: number;
+  treble: number;
+}
+
+const ZERO_SPECTRUM: AudioSpectrum = { level: 0, bass: 0, mid: 0, treble: 0 };
+
+function computeSpectrumFromAnalyser(analyser: AnalyserNode, buf: Uint8Array<ArrayBuffer>): AudioSpectrum {
+  analyser.getByteFrequencyData(buf);
+  const len = buf.length;
+  if (len === 0) return ZERO_SPECTRUM;
+
+  // Graves (bins 1..5), Médiums voix (bins 6..24), Aigus / brillance (bins 25..end)
+  const bassEnd = Math.min(len, Math.max(3, Math.floor(len * 0.12)));
+  const midEnd = Math.min(len, Math.max(bassEnd + 2, Math.floor(len * 0.48)));
+
+  let bassSum = 0;
+  let midSum = 0;
+  let trebleSum = 0;
+
+  for (let i = 1; i < bassEnd; i++) bassSum += buf[i];
+  for (let i = bassEnd; i < midEnd; i++) midSum += buf[i];
+  for (let i = midEnd; i < len; i++) trebleSum += buf[i];
+
+  const bass = Math.min(1, bassSum / (Math.max(1, bassEnd - 1) * 180));
+  const mid = Math.min(1, midSum / (Math.max(1, midEnd - bassEnd) * 165));
+  const treble = Math.min(1, trebleSum / (Math.max(1, len - midEnd) * 140));
+  const level = Math.min(1, bass * 0.42 + mid * 0.43 + treble * 0.15);
+
+  return { level, bass, mid, treble };
+}
+
 export interface PcmStreamPlayerOptions {
   sampleRate?: number;
   gain?: number;
@@ -104,6 +138,7 @@ export class PcmStreamPlayer {
   private outputNode: AudioNode | null = null;
   private gainNode: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
+  private freqBuffer: Uint8Array<ArrayBuffer> | null = null;
   private activeSources = new Set<AudioBufferSourceNode>();
   private nextPlayTime = 0;
   private leftoverByte: number | null = null;
@@ -187,7 +222,9 @@ export class PcmStreamPlayer {
     gain.gain.value = this.gainValue;
 
     const analyser = this.ctx.createAnalyser();
-    analyser.fftSize = 256;
+    analyser.fftSize = 128;
+    analyser.smoothingTimeConstant = 0.65;
+    this.freqBuffer = new Uint8Array(analyser.frequencyBinCount);
 
     if (this.robotEffect) {
       try {
@@ -377,6 +414,11 @@ export class PcmStreamPlayer {
     return Math.min(1, Math.sqrt(sum / data.length) * 2.5);
   }
 
+  public getOutputSpectrum(): AudioSpectrum {
+    if (!this.analyser || !this.freqBuffer || !this.isPlaying) return ZERO_SPECTRUM;
+    return computeSpectrumFromAnalyser(this.analyser, this.freqBuffer);
+  }
+
   /**
    * Interruption instantanée (barge-in) : vide immédiatement tous les buffers audio en attente.
    */
@@ -429,6 +471,8 @@ export class PcmMicRecorder {
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private freqBuffer: Uint8Array<ArrayBuffer> | null = null;
   private workletNode: AudioWorkletNode | null = null;
   private scriptNode: ScriptProcessorNode | null = null;
   private silentGain: GainNode | null = null;
@@ -489,6 +533,13 @@ export class PcmMicRecorder {
     }
 
     this.sourceNode = this.ctx.createMediaStreamSource(stream);
+
+    // Analyseur FFT léger (128 bins) sur le micro pour la réactivité multi-bandes des particules
+    this.analyser = this.ctx.createAnalyser();
+    this.analyser.fftSize = 128;
+    this.analyser.smoothingTimeConstant = 0.65;
+    this.freqBuffer = new Uint8Array(this.analyser.frequencyBinCount);
+    this.sourceNode.connect(this.analyser);
 
     // Gain muet vers destination pour maintenir le graphe actif sur Safari sans retour micro dans les enceintes
     this.silentGain = this.ctx.createGain();
@@ -565,6 +616,13 @@ export class PcmMicRecorder {
     this.isRunning = true;
   }
 
+  public getInputSpectrum(): AudioSpectrum {
+    if (!this.analyser || !this.freqBuffer || !this.isRunning || this.isPaused) {
+      return ZERO_SPECTRUM;
+    }
+    return computeSpectrumFromAnalyser(this.analyser, this.freqBuffer);
+  }
+
   private revokeWorkletUrl(): void {
     if (this.workletUrl) {
       try {
@@ -592,6 +650,12 @@ export class PcmMicRecorder {
         this.scriptNode.disconnect();
         this.scriptNode = null;
       }
+    } catch {}
+
+    try {
+      this.analyser?.disconnect();
+      this.analyser = null;
+      this.freqBuffer = null;
     } catch {}
 
     try {

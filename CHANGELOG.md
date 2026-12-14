@@ -4,6 +4,23 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.1.0] — 2026-12-14
+
+### 🌌 Animation 3D Particules JARVIS en Appel Direct (WebGL GLSL)
+* **Moteur WebGL 3D Natif Sur Mesure (`JarvisParticleCanvas.tsx`)** :
+  * 3 800 à 5 800 particules 3D lumineuses en blending additif sur fond noir pur (60 fps sur Mac & iPhone, zéro dépendance externe, repli Canvas 2D automatique).
+  * 3 couches organiques (noyau plasma sphérique, nuage nébulaire elliptique en filaments, poussière cosmique en profondeur).
+* **Réactivité Voix Multi-Bandes (FFT) & Humeur Dynamique** :
+  * Analyseur FFT 60 fps zéro re-render sur le micro et la sortie audio PCM : ta voix attire les particules vers le cœur, la voix de Nova rayonne en ondes radiales (basses sur le noyau, médiums sur le vortex, aigus sur le scintillement).
+  * Transitions organiques de palette selon l'humeur du dialogue : bleu électrique JARVIS, magenta/violet émotion, cyan-or créatif, indigo-émeraude serein, ambre-corail intense.
+* **Visuels Subreptices : 36 Formes Mots-Clés + Projection d'Images & Vision Écran (`particleShapes.ts`)** :
+  * ~55 % des particules convergent doucement pendant 3 à 4 secondes en mirage holographique 3D à la détection de mots-clés (cœur, planète, galaxie, fusée, ADN, cerveau, musique, flamme, océan, montagne, œil, livre, code, éclair, renard...) puis se redissolvent dans la nébuleuse.
+  * Échantillonneur de contours Sobel en temps réel : projette subrepticement la Vision écran ou n'importe quelle photo envoyée via le nouveau bouton **Image rapide** de l'Appel Direct (transmise simultanément à `gemini-4-live`).
+* **Mode Cinéma 1 Clic** :
+  * Bouton dédié dans l'en-tête d'Appel Direct pour masquer/réafficher instantanément les transcriptions flottantes et la barre texte.
+
+---
+
 ## [v2.0.1] — 2026-12-14
 
 ### 🛠️ Correctif Erreur 400 Chat & TTS Streaming

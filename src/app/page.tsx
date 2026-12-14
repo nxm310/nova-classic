@@ -689,6 +689,16 @@ ${promptText}`;
     geminiLiveManager.sendText(text);
   };
 
+  const handleSendCallImage = (jpegBase64: string, fileName?: string) => {
+    showLiveNotice(
+      fileName ? `Image « ${fileName} » transmise à ${profile.name}` : 'Image transmise en direct'
+    );
+    geminiLiveManager.sendImagePrompt(
+      jpegBase64,
+      "Je viens de te montrer une image. Décris-moi brièvement ce que tu vois et ce que tu en penses."
+    );
+  };
+
   const currentPreset = PERSONALITY_PRESETS.find((p) => p.id === profile.presetId);
 
   return (
@@ -1320,6 +1330,8 @@ ${promptText}`;
         errorMsg={liveError}
         onInterrupt={handleInterruptCall}
         onSendMessage={handleSendCallText}
+        onSendImage={handleSendCallImage}
+        onCaptureVisionFrame={() => visionManager.captureFrameBase64()}
         onReconnect={launchLiveSession}
         isVisionActive={isVisionActive}
         onToggleVision={handleToggleVision}

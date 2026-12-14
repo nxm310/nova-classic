@@ -12,9 +12,31 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.0.1',
+    version: '2.1.0',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Animation 3D Particules JARVIS : Voix FFT, Humeur & Mirages Holographiques',
+    highlights: [
+      {
+        category: '🌌 Scène WebGL 3D Particules JARVIS Plein Écran',
+        description:
+          "Moteur WebGL GLSL natif (4 000 à 6 000 particules additifs lumineuses à 60 fps sur Mac et iPhone, zéro dépendance) sur fond noir profond avec bouton Mode Cinéma 1 clic.",
+      },
+      {
+        category: '🎙️ Réactivité Voix Multi-Bandes (FFT) & Humeur',
+        description:
+          "Ta voix attire le noyau, la voix de Nova fait vibrer les basses/médiums/aigus en ondes 3D, et la palette chromée évolue en douceur selon l'humeur du dialogue (bleu électrique JARVIS, magenta/rose, or, émeraude, ambre).",
+      },
+      {
+        category: '✨ Mirages Holographiques Subreptices (36 Mots-Clés + Images)',
+        description:
+          "~55 % des particules esquissent subrepticement des silhouettes 3D (~36 thèmes : cœur, planète, galaxie, fusée, musique, cerveau, éclair...) ainsi que les contours Sobel de ta Vision écran ou de photos envoyées via le bouton Image rapide.",
+      },
+    ],
+  },
+  {
+    version: '2.0.1',
+    date: '14 Décembre 2026',
     title: 'Correctif API 400 : Normalisation Historique, Repli Stream & Erreurs Claires',
     highlights: [
       {

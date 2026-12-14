@@ -5,7 +5,7 @@
 import { CompanionProfile, MemoryItem, ChatMessage } from '@/types/companion';
 import { storage } from '@/lib/storage';
 import { buildSystemInstruction } from '@/lib/promptBuilder';
-import { PcmMicRecorder, PcmStreamPlayer } from '@/lib/pcmAudioEngine';
+import { PcmMicRecorder, PcmStreamPlayer, AudioSpectrum } from '@/lib/pcmAudioEngine';
 import { audioManager } from '@/lib/audio';
 
 export type LiveConnectionState =
@@ -618,7 +618,19 @@ export class GeminiLiveManager {
   }
 
   /**
-   * Envoie une frame JPEG de partage d'écran (appelé 1x/sec uniquement quand Vision ON).
+   * Lecture synchrone à 60 fps des spectres audio (graves/médiums/aigus) pour le rendu WebGL
+   * sans provoquer aucun re-render React.
+   */
+  public getLiveAudioMetrics(): { input: AudioSpectrum; output: AudioSpectrum } {
+    const zero: AudioSpectrum = { level: 0, bass: 0, mid: 0, treble: 0 };
+    if (!this.isActive) return { input: zero, output: zero };
+    const output = this.player?.getOutputSpectrum() || zero;
+    const input = this.isMuted ? zero : this.mic?.getInputSpectrum() || zero;
+    return { input, output };
+  }
+
+  /**
+   * Envoie une frame JPEG de partage d'écran ou une image importée directement dans la session Live.
    */
   public sendVideoFrame(jpegBase64: string): void {
     if (!jpegBase64 || !this.session || !this.sessionReady) return;
@@ -632,6 +644,17 @@ export class GeminiLiveManager {
         });
       }
     } catch {}
+  }
+
+  /**
+   * Envoie une image/photo dans la session Live et invite immédiatement Nova à la commenter.
+   */
+  public sendImagePrompt(jpegBase64: string, promptText?: string): void {
+    if (!jpegBase64 || !this.session || !this.sessionReady) return;
+    this.sendVideoFrame(jpegBase64);
+    if (promptText && promptText.trim()) {
+      this.sendText(promptText.trim());
+    }
   }
 
   /**
