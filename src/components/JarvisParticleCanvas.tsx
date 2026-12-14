@@ -272,9 +272,9 @@ void main() {
       pos.y += breath * 0.65;
     }
 
-    // CLIGNEMENT NATUREL DES YEUX (region == 1, ligne des yeux autour de y ≈ 0.205)
+    // CLIGNEMENT NATUREL DES YEUX (region == 1, ligne des yeux de face autour de y ≈ 0.197)
     if (region > 0.5 && region < 1.5) {
-      float eyeMidY = 0.205;
+      float eyeMidY = 0.197;
       float dy = pos.y - eyeMidY;
       // Ferme doucement les paupières vers la ligne centrale lors du clignement
       pos.y = eyeMidY + dy * (1.0 - uBlink * 0.78);
@@ -282,9 +282,9 @@ void main() {
       pos.z += uVoiceIn * 0.015;
     }
 
-    // LIP-SYNC & ARTICULATION VOCALE TEMPS RÉEL (region == 2, bouche autour de y ≈ -0.21)
+    // LIP-SYNC & ARTICULATION VOCALE TEMPS RÉEL (region == 2, bouche de face autour de y ≈ -0.311)
     if (region > 1.5 && region < 2.5) {
-      float mouthMidY = -0.208;
+      float mouthMidY = -0.311;
       float speakEnv = clamp(uVoiceOut * 0.85 + uMid * 0.55 + uBass * 0.35, 0.0, 1.0);
       // Modulation syllabique rapide
       float syllable = 0.68 + 0.32 * sin(uTime * 21.0 + seed * 3.14);

@@ -4,6 +4,16 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.3.1] — 2026-12-14
+
+### 🧬 Nouveau Portrait Holographique de Face (45 000 Particules)
+* **Détourage & Modélisation 3D Haute Fidélité (`public/nova-portrait.bin`)** :
+  * Remplacement du nuage 3D par le nouveau portrait bien de face (38 000 points visage/cheveux/épaules + 7 000 points d'anneaux HUD JARVIS synthétisés), avec détourage automatique de l'arrière-plan et préservation du contraste tonal (pupilles, iris, cils, sourcils, nez, lèvres et mèches ondulées).
+* **Calibration Faciale WebGL (`JarvisParticleCanvas.tsx`)** :
+  * Recalage exact des lignes de clignement des yeux (`eyeMidY = 0.197`) et d'articulation vocale des lèvres (`mouthMidY = -0.311`) pour le nouveau visage de face.
+
+---
+
 ## [v2.3.0] — 2026-12-14
 
 ### 🧬 Hologramme 3D Haute Densité de Nova (45 000 Particules)

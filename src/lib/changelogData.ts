@@ -12,9 +12,26 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.3.0',
+    version: '2.3.1',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Nouveau Visage Holographique de Face (45 000 Points) : Regard, Lip-Sync & Halo HUD',
+    highlights: [
+      {
+        category: '🧬 Portrait de Face 3D Haute Fidélité (45 000 Particules)',
+        description:
+          "Remplacement du modèle par ton portrait de face détouré automatiquement du décor, avec ombrage tonal fidèle (iris, pupilles, sourcils, nez, sourire, ondulations de cheveux) et relief 3D anatomique.",
+      },
+      {
+        category: '👁️ Calibration Précise Yeux, Lèvres & Anneaux HUD',
+        description:
+          "Alignement exact du clignement des paupières et de l'articulation vocale des lèvres sur les coordonnées du portrait de face, entouré d'anneaux HUD JARVIS rotatifs qui matérialisent de temps en temps les symboles.",
+      },
+    ],
+  },
+  {
+    version: '2.3.0',
+    date: '14 Décembre 2026',
     title: 'Hologramme 3D Haute Densité de Nova (45 000 Points) : Yeux, Lèvres & HUD Vivant',
     highlights: [
       {
