@@ -12,12 +12,18 @@ import {
   resolveParticlePalette,
   sampleImageToParticleCloud,
 } from '@/lib/particleShapes';
+import {
+  ParticleObjectEntry,
+  generateSvgPathPoints,
+} from '@/lib/particleObjectDb';
 
 export interface JarvisParticleHandle {
   triggerShape: (shapeId: ShapeId, label?: string) => void;
+  triggerSvg: (svgKey: string, label?: string) => void;
   triggerEmoji: (emoji: string, label?: string) => void;
   triggerKeyword: (word: string) => void;
   triggerImageCloud: (imageSrc: string, label?: string) => Promise<void>;
+  triggerObject: (entry: ParticleObjectEntry) => void;
 }
 
 interface JarvisParticleCanvasProps {
@@ -345,6 +351,18 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
           eng.activeLabel = label || shapeId;
           onVisualChangeRef.current?.(eng.activeLabel);
         },
+        triggerSvg(svgKey: string, label?: string) {
+          const eng = engineRef.current;
+          if (eng.particleCount <= 0 || !svgKey) return;
+          const pts = generateSvgPathPoints(svgKey, eng.particleCount);
+          eng.targetPositions = pts;
+          eng.colorMix = 0;
+          eng.uploadTargetBuffer?.(pts, null);
+          eng.morphStartAt = performance.now();
+          eng.morphDurationMs = 4300;
+          eng.activeLabel = label || svgKey;
+          onVisualChangeRef.current?.(eng.activeLabel);
+        },
         triggerEmoji(emoji: string, label?: string) {
           const eng = engineRef.current;
           if (eng.particleCount <= 0 || !emoji) return;
@@ -382,6 +400,49 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
           eng.morphDurationMs = 4800; // Un peu plus long pour apprécier la silhouette de l'image
           eng.activeLabel = label || 'Hologramme';
           onVisualChangeRef.current?.(eng.activeLabel);
+        },
+        triggerObject(entry: ParticleObjectEntry) {
+          const eng = engineRef.current;
+          if (eng.particleCount <= 0 || !entry) return;
+          if (entry.kind === 'shape3d') {
+            const pts = generateShapePoints(entry.payload as ShapeId, eng.particleCount);
+            eng.targetPositions = pts;
+            eng.colorMix = 0;
+            eng.uploadTargetBuffer?.(pts, null);
+            eng.morphStartAt = performance.now();
+            eng.morphDurationMs = 4200;
+            eng.activeLabel = `${entry.previewEmoji} ${entry.label}`;
+            onVisualChangeRef.current?.(eng.activeLabel);
+          } else if (entry.kind === 'svg') {
+            const pts = generateSvgPathPoints(entry.payload, eng.particleCount);
+            eng.targetPositions = pts;
+            eng.colorMix = 0;
+            eng.uploadTargetBuffer?.(pts, null);
+            eng.morphStartAt = performance.now();
+            eng.morphDurationMs = 4400;
+            eng.activeLabel = `${entry.previewEmoji} ${entry.label}`;
+            onVisualChangeRef.current?.(eng.activeLabel);
+          } else if (entry.kind === 'emoji') {
+            const cloud = generateEmojiCloud(entry.payload, eng.particleCount);
+            eng.targetPositions = cloud.positions;
+            eng.colorMix = cloud.colors ? 0.78 : 0;
+            eng.uploadTargetBuffer?.(cloud.positions, cloud.colors || null);
+            eng.morphStartAt = performance.now();
+            eng.morphDurationMs = 4400;
+            eng.activeLabel = `${entry.previewEmoji} ${entry.label}`;
+            onVisualChangeRef.current?.(eng.activeLabel);
+          } else if (entry.kind === 'image') {
+            void sampleImageToParticleCloud(entry.payload, eng.particleCount).then((cloud) => {
+              if (!cloud) return;
+              eng.targetPositions = cloud.positions;
+              eng.colorMix = cloud.colors ? 0.72 : 0;
+              eng.uploadTargetBuffer?.(cloud.positions, cloud.colors || null);
+              eng.morphStartAt = performance.now();
+              eng.morphDurationMs = 4800;
+              eng.activeLabel = `${entry.previewEmoji} ${entry.label}`;
+              onVisualChangeRef.current?.(eng.activeLabel);
+            });
+          }
         },
       }),
       []

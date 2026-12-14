@@ -4,6 +4,18 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.4.0] — 2026-12-14
+
+### 🗂️ Base de Données d'Objets 3D & Explorateur de Bibliothèque
+* **Base Embarquée Hybride (`particleObjectDb.ts`)** :
+  * Plus de 150 objets détaillés et **700+ mots-clés & synonymes FR/EN** répartis en 11 catégories (Tech & Objets, Espace & Sciences, Véhicules, Animaux, Nature & Météo, Monuments & Lieux, Gastronomie, Arts & Musique, Sports & Jeux, Fantastique & Symboles, Mes Objets).
+  * **30+ tracés SVG vectoriels haute définition** (`SVG_VECTOR_PATHS` : Tour Eiffel, drone, casque VR, F1, moto, voilier, phare, château, pyramide, violon, guitare, satellite, télescope, microscope, épée, dragon, tesseract...) convertis en nuages de points 3D holographiques.
+* **Explorateur de Bibliothèque & Objets Personnalisés (`ParticleLibraryModal.tsx`)** :
+  * Bouton **Objets** dans l'en-tête d'Appel Direct : recherche instantanée, filtres par catégorie, aperçu et projection en 1 clic.
+  * Création et sauvegarde locale (`localStorage`) d'objets personnalisés avec photo importée ou emoji + mots-clés vocaux.
+
+---
+
 ## [v2.3.5] — 2026-12-14
 
 ### 🎙️ Particules Stables au Micro & Plein Écran Absolu

@@ -22,6 +22,11 @@ import {
   resolveParticlePalette,
 } from '@/lib/particleShapes';
 import {
+  ParticleObjectEntry,
+  matchParticleObjectInText,
+} from '@/lib/particleObjectDb';
+import { ParticleLibraryModal } from '@/components/ParticleLibraryModal';
+import {
   PhoneOff,
   Mic,
   MicOff,
@@ -41,6 +46,7 @@ import {
   ImagePlus,
   Maximize2,
   Palette,
+  Shapes,
 } from 'lucide-react';
 
 export type LiveCallState = LiveConnectionState;
@@ -152,6 +158,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
   const [inputText, setInputText] = useState('');
   const [isCinemaMode, setIsCinemaMode] = useState(false);
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
+  const [isLibraryOpen, setIsLibraryOpen] = useState(false);
   const [customEmojiInput, setCustomEmojiInput] = useState('');
   const [particleTheme, setParticleTheme] = useState<ParticleThemeId>(loadSavedParticleTheme);
   const [activeMood, setActiveMood] = useState<ParticleMood>(() =>
@@ -331,6 +338,25 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
           moodResetTimerRef.current = setTimeout(() => setActiveMood(baseMood), 20000);
         }
         particleRef.current?.triggerShape(shapeMatch.id, shapeMatch.label);
+        return;
+      }
+    }
+
+    // 2a-bis. Base de données étendue (220+ objets, tracés SVG, monuments, véhicules, animaux, objets perso)
+    const dbMatch =
+      matchParticleObjectInText(primaryText) || matchParticleObjectInText(secondaryText);
+
+    if (dbMatch) {
+      const dbKey = `db:${dbMatch.id}`;
+      if (dbKey !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 11000) {
+        lastTriggerAtRef.current = now;
+        lastShapeIdRef.current = dbKey;
+        if (dbMatch.suggestedMood) {
+          setActiveMood(dbMatch.suggestedMood);
+          if (moodResetTimerRef.current) clearTimeout(moodResetTimerRef.current);
+          moodResetTimerRef.current = setTimeout(() => setActiveMood(baseMood), 20000);
+        }
+        particleRef.current?.triggerObject(dbMatch);
         return;
       }
     }
@@ -572,6 +598,24 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
           <div className="hidden lg:block">
             <TelemetryWidget />
           </div>
+
+          {/* Explorateur de Bibliothèque d'Objets 3D */}
+          <button
+            type="button"
+            onClick={() => {
+              setIsThemeMenuOpen(false);
+              setIsLibraryOpen(true);
+            }}
+            className={`p-2 rounded-xl border transition active:scale-95 flex items-center gap-1.5 text-xs ${
+              isLibraryOpen
+                ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                : 'bg-white/5 border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
+            }`}
+            title="Ouvrir la base de données d'objets & ajouter vos propres objets"
+          >
+            <Shapes className="w-4 h-4" />
+            <span className="hidden sm:inline text-[11px] font-medium">Objets</span>
+          </button>
 
           {/* Sélecteur de Thèmes de Particules */}
           <div className="relative">
@@ -981,6 +1025,18 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
       </div>
         </>
       )}
+
+      {/* Modale Explorateur de Bibliothèque d'Objets 3D */}
+      <ParticleLibraryModal
+        isOpen={isLibraryOpen}
+        onClose={() => setIsLibraryOpen(false)}
+        onSelectObject={(entry: ParticleObjectEntry) => {
+          lastTriggerAtRef.current = performance.now();
+          lastShapeIdRef.current = `db:${entry.id}`;
+          if (entry.suggestedMood) setActiveMood(entry.suggestedMood);
+          particleRef.current?.triggerObject(entry);
+        }}
+      />
     </div>
   );
 };

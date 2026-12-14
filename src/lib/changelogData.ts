@@ -12,9 +12,26 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.3.5',
+    version: '2.4.0',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Base de Données d’Objets 3D (SVG, Modèles 3D, Emojis & Objets Perso)',
+    highlights: [
+      {
+        category: '🗂️ Base Embarquée Hybride (11 Catégories · 700+ Mots-Clés)',
+        description:
+          "Tour Eiffel, drone, casque VR, Formule 1, moto, satellite, microscope, château, dragon, épée, violon, guitare, animaux, monuments, gastronomie... combinant modèles 3D volumétriques, tracés SVG haute définition et emojis couleurs 3D.",
+      },
+      {
+        category: '🔍 Explorateur de Bibliothèque & Ajout d’Objets Personnalisés',
+        description:
+          "Nouveau bouton Objets en Appel Direct pour rechercher par catégorie/mot-clé, projeter instantanément n'importe quel objet ou enregistrer tes propres objets/photos avec leurs mots-clés vocaux.",
+      },
+    ],
+  },
+  {
+    version: '2.3.5',
+    date: '14 Décembre 2026',
     title: 'Particules Stables au Micro & Plein Écran Absolu (Bouton + Commande Vocale)',
     highlights: [
       {
