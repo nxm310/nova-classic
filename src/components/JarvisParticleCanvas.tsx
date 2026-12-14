@@ -28,23 +28,216 @@ interface JarvisParticleCanvasProps {
   onActiveVisualChange?: (label: string | null) => void;
 }
 
+interface DecodedPortraitCloud {
+  totalCount: number;
+  portraitCount: number;
+  auraCount: number;
+  positions: Float32Array; // totalCount * 3
+  colors: Float32Array;    // totalCount * 3 [0..1]
+  params: Float32Array;    // totalCount * 4 (seed, region, brightness, sizeHint)
+}
+
+// Cache mémoire global pour un chargement 0 ms après la première ouverture
+let cachedPortraitPromise: Promise<DecodedPortraitCloud | null> | null = null;
+
+function resolvePortraitBinUrl(): string {
+  if (typeof window === 'undefined') return '/nova-portrait.bin';
+  if (window.location.pathname.startsWith('/nova-classic')) {
+    return '/nova-classic/nova-portrait.bin';
+  }
+  return '/nova-portrait.bin';
+}
+
+async function loadPortraitCloud(): Promise<DecodedPortraitCloud | null> {
+  if (cachedPortraitPromise) return cachedPortraitPromise;
+
+  cachedPortraitPromise = (async () => {
+    try {
+      const url = resolvePortraitBinUrl();
+      let res = await fetch(url);
+      if (!res.ok) {
+        res = await fetch('./nova-portrait.bin');
+      }
+      if (!res.ok) return null;
+
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength < 16) return null;
+
+      const view = new DataView(buf);
+      const m0 = view.getUint8(0);
+      const m1 = view.getUint8(1);
+      const m2 = view.getUint8(2);
+      const m3 = view.getUint8(3);
+      // Magic "NVP1"
+      if (m0 !== 78 || m1 !== 86 || m2 !== 80 || m3 !== 49) return null;
+
+      const totalCount = view.getUint32(4, true);
+      const portraitCount = view.getUint32(8, true);
+      const auraCount = view.getUint32(12, true);
+      if (buf.byteLength < 16 + totalCount * 12) return null;
+
+      const positions = new Float32Array(totalCount * 3);
+      const colors = new Float32Array(totalCount * 3);
+      const params = new Float32Array(totalCount * 4);
+
+      let offset = 16;
+      for (let i = 0; i < totalCount; i++) {
+        const x = view.getInt16(offset, true) / 16000.0;
+        const y = view.getInt16(offset + 2, true) / 16000.0;
+        const z = view.getInt16(offset + 4, true) / 16000.0;
+        const r = view.getUint8(offset + 6) / 255.0;
+        const g = view.getUint8(offset + 7) / 255.0;
+        const b = view.getUint8(offset + 8) / 255.0;
+        const bright = view.getUint8(offset + 9) / 255.0;
+        const region = view.getUint8(offset + 10);
+        const sizeHint = (view.getUint8(offset + 11) / 255.0) * 1.5;
+        offset += 12;
+
+        positions[i * 3] = x;
+        positions[i * 3 + 1] = y;
+        positions[i * 3 + 2] = z;
+
+        colors[i * 3] = r;
+        colors[i * 3 + 1] = g;
+        colors[i * 3 + 2] = b;
+
+        // Déterministe par index pour éviter toute dépendance au hasard au chargement
+        const seed = ((i * 2654435761) >>> 0) / 4294967296;
+        params[i * 4] = seed;
+        params[i * 4 + 1] = region;
+        params[i * 4 + 2] = bright;
+        params[i * 4 + 3] = sizeHint;
+      }
+
+      return { totalCount, portraitCount, auraCount, positions, colors, params };
+    } catch (err) {
+      console.warn('[NovaHologram] Impossible de charger nova-portrait.bin:', err);
+      return null;
+    }
+  })();
+
+  return cachedPortraitPromise;
+}
+
+/**
+ * Construit un sous-ensemble équilibré (portrait haute densité + aura HUD morphable) adapté à l'écran.
+ * Sur desktop : tous les 45 000 points. Sur mobile : 26 000 points ultra-fluides à 60 fps.
+ */
+function slicePortraitBuffers(
+  cloud: DecodedPortraitCloud,
+  maxPortrait: number,
+  maxAura: number
+): {
+  count: number;
+  portraitCount: number;
+  auraCount: number;
+  basePos: Float32Array;
+  baseColor: Float32Array;
+  targetPos: Float32Array;
+  params: Float32Array;
+} {
+  const pCount = Math.min(cloud.portraitCount, maxPortrait);
+  const aCount = Math.min(cloud.auraCount, maxAura);
+  const count = pCount + aCount;
+
+  const basePos = new Float32Array(count * 3);
+  const baseColor = new Float32Array(count * 3);
+  const targetPos = new Float32Array(count * 3);
+  const params = new Float32Array(count * 4);
+
+  // 1. Copier les points du portrait (déjà mélangés uniformément dans le fichier binaire)
+  basePos.set(cloud.positions.subarray(0, pCount * 3), 0);
+  baseColor.set(cloud.colors.subarray(0, pCount * 3), 0);
+  targetPos.set(cloud.positions.subarray(0, pCount * 3), 0);
+  params.set(cloud.params.subarray(0, pCount * 4), 0);
+
+  // 2. Copier les points de l'aura / HUD (ce sont eux qui forment aussi les symboles holographiques)
+  const auraSrcOffset = cloud.portraitCount;
+  basePos.set(
+    cloud.positions.subarray(auraSrcOffset * 3, (auraSrcOffset + aCount) * 3),
+    pCount * 3
+  );
+  baseColor.set(
+    cloud.colors.subarray(auraSrcOffset * 3, (auraSrcOffset + aCount) * 3),
+    pCount * 3
+  );
+  targetPos.set(
+    cloud.positions.subarray(auraSrcOffset * 3, (auraSrcOffset + aCount) * 3),
+    pCount * 3
+  );
+  params.set(
+    cloud.params.subarray(auraSrcOffset * 4, (auraSrcOffset + aCount) * 4),
+    pCount * 4
+  );
+
+  return { count, portraitCount: pCount, auraCount: aCount, basePos, baseColor, targetPos, params };
+}
+
+/**
+ * Repli sphère énergétique si le binaire n'est pas encore chargé (quelques millisecondes).
+ */
+function buildFallbackBuffers(count: number) {
+  const basePos = new Float32Array(count * 3);
+  const baseColor = new Float32Array(count * 3);
+  const targetPos = new Float32Array(count * 3);
+  const params = new Float32Array(count * 4);
+
+  for (let i = 0; i < count; i++) {
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+    const r = 0.45 + Math.random() * 0.45;
+    const x = r * Math.sin(phi) * Math.cos(theta);
+    const y = r * Math.cos(phi);
+    const z = r * Math.sin(phi) * Math.sin(theta);
+
+    basePos[i * 3] = x;
+    basePos[i * 3 + 1] = y;
+    basePos[i * 3 + 2] = z;
+    targetPos[i * 3] = x;
+    targetPos[i * 3 + 1] = y;
+    targetPos[i * 3 + 2] = z;
+
+    baseColor[i * 3] = 0.25;
+    baseColor[i * 3 + 1] = 0.72;
+    baseColor[i * 3 + 2] = 1.0;
+
+    params[i * 4] = Math.random();
+    params[i * 4 + 1] = i < count * 0.7 ? 0 : 5;
+    params[i * 4 + 2] = 0.7;
+    params[i * 4 + 3] = 1.0;
+  }
+
+  return {
+    count,
+    portraitCount: Math.floor(count * 0.7),
+    auraCount: count - Math.floor(count * 0.7),
+    basePos,
+    baseColor,
+    targetPos,
+    params,
+  };
+}
+
 const VERTEX_SHADER_SRC = `
 precision highp float;
 
 attribute vec3 aBasePos;
+attribute vec3 aBaseColor;
 attribute vec3 aTargetPos;
-attribute vec4 aParams; // x: seed [0..1], y: layer (0 core, 1 nebula, 2 outer), z: morphRole [0..1], w: sizeScale
+attribute vec4 aParams; // x: seed [0..1], y: region (0 face, 1 eyes, 2 mouth, 3 hair, 4 neck/shoulders, 5 HUD/aura), z: brightness, w: sizeHint
 
 uniform float uTime;
 uniform float uAspect;
 uniform float uDpr;
-uniform float uMorph;        // [0..1] intensité du mirage holographique
-uniform float uVoiceOut;     // [0..1] énergie voix IA (rayonnement)
-uniform float uVoiceIn;      // [0..1] énergie voix utilisateur (attraction)
-uniform float uBass;         // [0..1] graves FFT
-uniform float uMid;          // [0..1] médiums FFT
-uniform float uTreble;       // [0..1] aigus FFT
-uniform float uThinking;     // [0..1] accélération vortex en réflexion
+uniform float uMorph;          // [0..1] apparition d'un symbole holographique dans l'aura (Nova reste 100% intacte !)
+uniform float uVoiceOut;       // [0..1] énergie voix IA (lip-sync + rayonnement)
+uniform float uVoiceIn;        // [0..1] énergie voix utilisateur (attention + halo)
+uniform float uBass;           // [0..1] graves FFT
+uniform float uMid;            // [0..1] médiums FFT
+uniform float uTreble;         // [0..1] aigus FFT
+uniform float uThinking;       // [0..1] onde énergétique en réflexion
+uniform float uBlink;          // [0..1] clignement naturel des paupières
+uniform float uThemeMix;       // 0.28 en mode Auto/JARVIS (couleurs authentiques cyan+or), 0.78 sur thèmes personnalisés
 uniform vec3 uColorPrimary;
 uniform vec3 uColorSecondary;
 uniform vec3 uColorCore;
@@ -60,101 +253,176 @@ mat2 rot2(float a) {
 
 void main() {
   float seed = aParams.x;
-  float layer = aParams.y;
-  float morphRole = aParams.z;
-  float sizeScale = aParams.w;
+  float region = aParams.y;
+  float bright = aParams.z;
+  float sizeHint = aParams.w;
 
-  // --- 1. Position organique JARVIS (nuage elliptique 3D + noyau plasma mouvant) ---
   vec3 pos = aBasePos;
+  float isAura = step(4.5, region);
+  float isPortrait = 1.0 - isAura;
 
-  // Vitesse orbitale différentielle (le noyau tourne plus vite, surtout en réflexion)
-  float spinSpeed = (0.18 + uThinking * 0.65 + uMid * 0.25) * (1.28 - layer * 0.34);
-  float angleY = uTime * spinSpeed + seed * 6.2831;
-  float angleZ = sin(uTime * 0.22 + seed * 4.1) * 0.14;
+  // --- 1. ANIMATION VIVANTE DU PORTRAIT DE NOVA (priorité absolue, toujours visible) ---
+  if (isPortrait > 0.5) {
+    // Respiration organique douce (épaules/cou montent légèrement plus)
+    float breath = sin(uTime * 1.15) * 0.011;
+    if (region > 3.5 && region < 4.5) {
+      // Cou & épaules : respiration + légère vibration vocale sur les graves
+      pos.y += breath * 1.65 + uBass * 0.008;
+    } else {
+      pos.y += breath * 0.65;
+    }
 
-  // Turbulence fluide 3D façon filaments cosmiques
-  float t = uTime * (0.65 + uMid * 0.75 + uThinking * 0.5);
-  vec3 curl = vec3(
-    sin(pos.y * 3.1 + t + seed * 6.28) * cos(pos.z * 2.4 - t * 0.7),
-    cos(pos.x * 2.9 - t * 0.8 + seed * 5.1) * sin(pos.z * 2.8 + t * 0.5),
-    sin(pos.x * 2.5 + pos.y * 2.6 + t * 0.6)
-  );
+    // CLIGNEMENT NATUREL DES YEUX (region == 1, ligne des yeux autour de y ≈ 0.205)
+    if (region > 0.5 && region < 1.5) {
+      float eyeMidY = 0.205;
+      float dy = pos.y - eyeMidY;
+      // Ferme doucement les paupières vers la ligne centrale lors du clignement
+      pos.y = eyeMidY + dy * (1.0 - uBlink * 0.78);
+      // Légère lueur attentive vers l'avant quand elle t'écoute
+      pos.z += uVoiceIn * 0.015;
+    }
 
-  float turbAmp = (layer < 0.5 ? 0.085 : (layer < 1.5 ? 0.14 : 0.18)) + uMid * 0.15;
-  pos += curl * turbAmp;
+    // LIP-SYNC & ARTICULATION VOCALE TEMPS RÉEL (region == 2, bouche autour de y ≈ -0.21)
+    if (region > 1.5 && region < 2.5) {
+      float mouthMidY = -0.208;
+      float speakEnv = clamp(uVoiceOut * 0.85 + uMid * 0.55 + uBass * 0.35, 0.0, 1.0);
+      // Modulation syllabique rapide
+      float syllable = 0.68 + 0.32 * sin(uTime * 21.0 + seed * 3.14);
+      float openAmt = speakEnv * syllable;
+      if (pos.y < mouthMidY) {
+        // Lèvre inférieure & menton descendent et avancent subtilement
+        float lowerWeight = clamp((mouthMidY - pos.y) / 0.09, 0.25, 1.0);
+        pos.y -= openAmt * 0.048 * lowerWeight;
+        pos.z += openAmt * 0.018 * lowerWeight;
+      } else {
+        // Lèvre supérieure se soulève très légèrement
+        pos.y += openAmt * 0.012;
+      }
+    }
 
-  // Rotation 3D autour de l'axe Y + inclinaison galactique diagonale (style vidéo JARVIS)
-  pos.xz = rot2(angleY * 0.55) * pos.xz;
-  pos.xy = rot2(-0.32 + angleZ) * pos.xy;
+    // CHEVEUX FLOTTANTS HOLOGRAPHIQUES (region == 3)
+    if (region > 2.5 && region < 3.5) {
+      float waveX = sin(uTime * 1.45 + pos.y * 4.8 + seed * 6.2831) * (0.012 + uTreble * 0.022 + uVoiceOut * 0.014);
+      float waveY = cos(uTime * 1.15 + pos.x * 4.2 + seed * 5.0) * (0.008 + uMid * 0.012);
+      pos.x += waveX;
+      pos.y += waveY;
+      pos.z += sin(uTime * 1.8 + seed * 6.28) * 0.014;
+    }
 
-  // Interaction VOIX :
-  // - Voix de Nova (uVoiceOut / uBass) : expansion rayonnante du noyau + vagues radiales
-  // - Ta voix (uVoiceIn) : attraction magnétique douce vers le cœur
-  float dist = length(pos) + 0.0001;
-  vec3 dir = pos / dist;
+    // MICRO-VIBRATION HOLOGRAPHIQUE ORGANIQUE SUR LE VISAGE & CIRCUITS
+    float holoShimmer = sin(uTime * 2.4 + pos.y * 9.0 + seed * 12.0) * (0.0022 + uVoiceOut * 0.0045 + uThinking * 0.004);
+    pos.x += holoShimmer;
+    pos.z += cos(uTime * 1.9 + pos.x * 7.0 + seed * 9.0) * (0.003 + uBass * 0.008);
 
-  float radialWave = sin(dist * 7.5 - uTime * 7.0) * (uVoiceOut * 0.12 + uBass * 0.14);
-  float corePulse = (layer < 0.5 ? 1.0 : 0.45) * (uBass * 0.28 + uVoiceOut * 0.18);
-  float micPull = -uVoiceIn * (layer < 0.5 ? 0.10 : 0.20) * smoothstep(0.15, 1.5, dist);
+    // Rotation douce 3D de la tête (parallaxe vivante, regard tourné vers l'utilisateur)
+    float headYaw = sin(uTime * 0.42) * 0.12 + uVoiceIn * 0.03 * sin(uTime * 1.2);
+    float headPitch = cos(uTime * 0.31) * 0.045 - uVoiceIn * 0.025;
+    // Pivoter autour du centre du buste/visage (y ≈ 0.05)
+    pos.y -= 0.05;
+    pos.xz = rot2(headYaw) * pos.xz;
+    pos.yz = rot2(headPitch) * pos.yz;
+    pos.y += 0.05;
 
-  pos += dir * (radialWave + corePulse + micPull);
+    // Légère mise en avant quand elle parle ou t'écoute
+    pos.z += uVoiceOut * 0.045 + uVoiceIn * 0.025;
+  } else {
+    // --- 2. ANNEAUX HUD JARVIS & POUSSIÈRE HOLOGRAPHIQUE (region == 5) ---
+    // Rotation orbitale douce autour du portrait + pulsation audio
+    float hudAngle = uTime * (0.075 + uThinking * 0.28) * (seed > 0.5 ? 1.0 : -0.75);
+    pos.xy = rot2(hudAngle) * pos.xy;
+    float rDist = length(pos.xy) + 0.001;
+    vec2 rDir = pos.xy / rDist;
+    float eqPulse = sin(rDist * 10.0 - uTime * 5.0) * (uBass * 0.04 + uVoiceOut * 0.03);
+    pos.xy += rDir * eqPulse;
 
-  // Scintillement haute fréquence sur les particules externes
-  if (layer > 1.5) {
-    pos += curl * (uTreble * 0.16);
+    // --- 3. SYMBOLES SUBREPTICES GLISSÉS DE TEMPS EN TEMPS (sans jamais effacer Nova !) ---
+    if (uMorph > 0.001) {
+      vec3 sym = aTargetPos;
+      // Légère oscillation 3D du symbole holographique
+      sym.xz = rot2(sin(uTime * 1.1) * 0.24) * sym.xz;
+
+      // Placement intelligent : à droite de Nova sur écran large (style HUD Iron Man),
+      // ou flottant élégamment dans le halo supérieur droit sur smartphone portrait
+      if (uAspect >= 1.15) {
+        sym *= (0.40 + uBass * 0.03);
+        sym.x += 0.96;
+        sym.y += 0.14 + sin(uTime * 1.5) * 0.025;
+        sym.z += 0.22;
+      } else {
+        sym *= (0.31 + uBass * 0.025);
+        sym.x += 0.28;
+        sym.y += 0.72 + sin(uTime * 1.5) * 0.02;
+        sym.z += 0.22;
+      }
+
+      float m = uMorph * uMorph * (3.0 - 2.0 * uMorph);
+      pos = mix(pos, sym, m);
+    }
   }
 
-  // --- 2. Morphing subreptice vers la silhouette mot-clé, emoji, texte ou image (~62 % des particules) ---
-  float participates = 1.0 - smoothstep(0.56, 0.66, morphRole);
-  float localMorph = uMorph * participates;
-
-  if (localMorph > 0.001) {
-    vec3 target = aTargetPos;
-    // Légère oscillation holographique 3D de face (±13°) pour garder le relief sans perdre la lisibilité
-    float sway = sin(uTime * 0.9) * 0.22;
-    target.xz = rot2(sway) * target.xz;
-    // Respiration subtile + léger tremblement vocal sur la silhouette
-    target *= (0.94 + uBass * 0.09 + uVoiceOut * 0.05);
-    target += curl * (0.022 + (1.0 - localMorph) * 0.08);
-
-    // Courbe douce de convergence (ease-in-out)
-    float m = localMorph * localMorph * (3.0 - 2.0 * localMorph);
-    pos = mix(pos, target, m);
-  }
-
-  // --- 3. Projection perspective 3D ---
-  float cameraZ = 2.75;
+  // --- 4. PROJECTION PERSPECTIVE 3D ---
+  float cameraZ = 2.78;
   float zDepth = cameraZ - pos.z;
-  float perspective = 1.65 / max(0.6, zDepth);
+  float perspective = 1.84 / max(0.7, zDepth);
 
-  vec2 projected = pos.xy * perspective;
+  vec2 projected = vec2(pos.x, pos.y - 0.035) * perspective;
   if (uAspect > 1.0) {
     projected.x /= uAspect;
   } else {
-    projected.y *= uAspect;
+    // Sur mobile portrait, garder le portrait bien cadré en largeur
+    projected.y *= uAspect * 1.12;
+    projected.x *= 1.12;
   }
 
   gl_Position = vec4(projected, clamp(pos.z * 0.15, -0.95, 0.95), 1.0);
 
-  // --- 4. Taille & couleur lumineuse (humeur + gradient spatial façon vidéo JARVIS) ---
-  float coreFactor = exp(-dist * dist * 1.9);
-  float spatialGrad = clamp(pos.x * 0.55 + 0.5 + sin(uTime * 0.35 + seed * 3.14) * 0.18, 0.0, 1.0);
+  // --- 5. COULEURS AUTHENTIQUES CYAN + OR DU PORTRAIT + THÈMES & ONDE ÉNERGÉTIQUE ---
+  float lum = dot(aBaseColor, vec3(0.299, 0.587, 0.114));
+  // Détection des circuits dorés authentiques du portrait
+  float goldAccent = clamp((aBaseColor.r - aBaseColor.b) * 2.5, 0.0, 1.0);
 
-  vec3 baseCol = mix(uColorPrimary, uColorSecondary, spatialGrad);
-  // Le noyau et les particules en mirage brillent davantage vers la teinte cœur blanc-lumineux
-  float hotness = clamp(coreFactor * (0.65 + uBass * 0.55) + localMorph * 0.48 + uTreble * 0.25 * seed, 0.0, 1.0);
-  vColor = mix(baseCol, uColorCore, hotness);
+  // Onde d'énergie qui parcourt ses circuits quand elle parle ou réfléchit
+  float scanWave = exp(-pow(fract(pos.y * 0.45 - uTime * (0.28 + uThinking * 0.55)) - 0.5, 2.0) * 24.0);
+  float energyBoost = scanWave * (0.26 + uVoiceOut * 0.48 + uThinking * 0.55);
 
-  // Scintillement organique individuel
-  float twinkle = 0.72 + 0.28 * sin(uTime * (2.2 + seed * 4.5) + seed * 40.0);
-  float depthFade = smoothstep(4.6, 1.4, zDepth);
+  vec3 themeTint = mix(uColorPrimary, uColorSecondary, clamp(pos.y * 0.5 + 0.5 + goldAccent * 0.5, 0.0, 1.0));
+  vec3 themedColor = mix(themeTint * (0.55 + lum * 1.55), uColorCore, clamp(lum * 0.72 + goldAccent * 0.4, 0.0, 1.0));
 
-  float baseAlpha = layer < 0.5 ? 0.66 : (layer < 1.5 ? 0.44 : 0.28);
-  vAlpha = clamp((baseAlpha + uVoiceOut * 0.28 + uVoiceIn * 0.16 + localMorph * 0.38) * twinkle * depthFade, 0.07, 1.0);
+  // En mode Auto/JARVIS : 76 % couleurs fidèles cyan+or du portrait + 24 % humeur ; sur un thème custom : 78 % thème
+  vec3 finalRgb = mix(aBaseColor * 1.62, themedColor, uThemeMix);
 
-  float pointSize = (layer < 0.5 ? 8.2 : (layer < 1.5 ? 6.4 : 4.4)) * sizeScale;
-  pointSize *= (1.0 + uBass * 0.42 + localMorph * 0.30);
-  gl_PointSize = clamp(pointSize * perspective * uDpr, 2.0, 26.0 * uDpr);
+  // Sublimer les yeux, les lèvres en parole, et les circuits dorés
+  if (region > 0.5 && region < 1.5) {
+    finalRgb = mix(finalRgb, uColorCore, 0.32 + uVoiceIn * 0.25);
+  } else if (region > 1.5 && region < 2.5) {
+    finalRgb += uColorCore * (0.12 + uVoiceOut * 0.28);
+  }
+  if (isAura > 0.5 && uMorph > 0.05) {
+    // Le symbole holographique brille intensément dans la teinte du thème actif
+    finalRgb = mix(finalRgb, mix(uColorPrimary, uColorCore, 0.58), uMorph * 0.90);
+  }
+
+  vColor = finalRgb + uColorCore * (energyBoost * 0.40);
+
+  // Scintillement organique subtil + luminosité calibrée pour un rendu holographique éclatant
+  float twinkle = 0.86 + 0.14 * sin(uTime * (2.0 + seed * 3.8) + seed * 35.0);
+  float baseAlpha = isPortrait > 0.5
+    ? (0.34 + bright * 0.62 + energyBoost * 0.22 + uVoiceOut * 0.12)
+    : (0.24 + bright * 0.42 + uMorph * 0.55);
+
+  // Légère atténuation des yeux pendant le pic du clignement
+  if (region > 0.5 && region < 1.5) {
+    baseAlpha *= (1.0 - uBlink * 0.35);
+  }
+
+  vAlpha = clamp(baseAlpha * twinkle, 0.08, 1.0);
+
+  // Taille des points fine et lumineuse pour allier définition photographique et éclat holographique
+  float basePx = isPortrait > 0.5
+    ? ((region > 0.5 && region < 2.5 ? 3.15 : 3.55) * sizeHint)
+    : ((3.1 + uMorph * 1.55) * sizeHint);
+  basePx *= (1.0 + uBass * 0.14 + energyBoost * 0.16);
+  gl_PointSize = clamp(basePx * perspective * 0.76 * uDpr, 1.8 * uDpr, 11.0 * uDpr);
 }
 `;
 
@@ -169,12 +437,12 @@ void main() {
   float d2 = dot(uv, uv);
   if (d2 > 0.25) discard;
 
-  // Point brillant net au centre + halo lumineux doux (additif pur ONE, ONE sans double atténuation)
-  float coreGlow = exp(-d2 * 26.0);
-  float haloGlow = exp(-d2 * 6.5) * 0.48;
-  float intensity = (coreGlow * 0.85 + haloGlow) * vAlpha;
+  // Point holographique fin au cœur net + léger halo lumineux (additif pur ONE, ONE)
+  float coreGlow = exp(-d2 * 28.0);
+  float haloGlow = exp(-d2 * 7.5) * 0.38;
+  float intensity = (coreGlow * 0.78 + haloGlow) * vAlpha;
 
-  vec3 finalColor = vColor + vec3(coreGlow * 0.38);
+  vec3 finalColor = vColor + vec3(coreGlow * 0.22);
   gl_FragColor = vec4(finalColor * intensity, 1.0);
 }
 `;
@@ -185,85 +453,11 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    console.warn('[JarvisWebGL] Erreur compilation shader:', gl.getShaderInfoLog(shader));
+    console.warn('[NovaHologram] Erreur compilation shader:', gl.getShaderInfoLog(shader));
     gl.deleteShader(shader);
     return null;
   }
   return shader;
-}
-
-/**
- * Génère le nuage de particules initial (3 couches : noyau plasma sphérique + nuage elliptique galactique + poussière cosmique)
- */
-function buildInitialNebulaBuffers(count: number): {
-  basePos: Float32Array;
-  targetPos: Float32Array;
-  params: Float32Array;
-} {
-  const basePos = new Float32Array(count * 3);
-  const targetPos = new Float32Array(count * 3);
-  const params = new Float32Array(count * 4);
-
-  const coreLimit = Math.floor(count * 0.24);
-  const nebulaLimit = Math.floor(count * 0.68);
-
-  for (let i = 0; i < count; i++) {
-    let x = 0;
-    let y = 0;
-    let z = 0;
-    let layer = 0;
-    let sizeScale = 1.0;
-
-    if (i < coreLimit) {
-      // Couche 0 : Sphère énergétique centrale (anneau/coquille dense façon JARVIS)
-      layer = 0;
-      const u = Math.random();
-      const v = Math.random();
-      const theta = u * Math.PI * 2;
-      const phi = Math.acos(2 * v - 1);
-      // Concentration autour d'une coquille r ≈ 0.36 + cœur lumineux interne
-      const isShell = Math.random() < 0.72;
-      const r = isShell ? 0.34 + (Math.random() - 0.5) * 0.12 : Math.pow(Math.random(), 0.7) * 0.30;
-      x = r * Math.sin(phi) * Math.cos(theta);
-      y = r * Math.cos(phi);
-      z = r * Math.sin(phi) * Math.sin(theta);
-      sizeScale = 0.75 + Math.random() * 0.75;
-    } else if (i < nebulaLimit) {
-      // Couche 1 : Nuage nébulaire elliptique en filaments tourbillonnants
-      layer = 1;
-      const angle = Math.random() * Math.PI * 2;
-      const radius = 0.32 + Math.pow(Math.random(), 0.85) * 1.12;
-      const filamentTwist = Math.sin(angle * 3.0 + radius * 4.5) * 0.16;
-      x = Math.cos(angle) * radius * 1.38 + (Math.random() - 0.5) * 0.22;
-      y = Math.sin(angle) * radius * 0.72 + filamentTwist + (Math.random() - 0.5) * 0.22;
-      z = (Math.random() - 0.5) * (0.78 * Math.exp(-radius * 0.45) + 0.18);
-      sizeScale = 0.65 + Math.random() * 0.85;
-    } else {
-      // Couche 2 : Poussière stellaire périphérique en profondeur
-      layer = 2;
-      const angle = Math.random() * Math.PI * 2;
-      const radius = 0.75 + Math.random() * 1.45;
-      x = Math.cos(angle) * radius * 1.35 + (Math.random() - 0.5) * 0.45;
-      y = Math.sin(angle) * radius * 0.88 + (Math.random() - 0.5) * 0.45;
-      z = (Math.random() - 0.5) * 1.45;
-      sizeScale = 0.5 + Math.random() * 0.75;
-    }
-
-    basePos[i * 3] = x;
-    basePos[i * 3 + 1] = y;
-    basePos[i * 3 + 2] = z;
-
-    targetPos[i * 3] = x;
-    targetPos[i * 3 + 1] = y;
-    targetPos[i * 3 + 2] = z;
-
-    params[i * 4] = Math.random(); // seed
-    params[i * 4 + 1] = layer;
-    params[i * 4 + 2] = Math.random(); // morphRole (les < 0.56 participent aux mirages)
-    params[i * 4 + 3] = sizeScale;
-  }
-
-  return { basePos, targetPos, params };
 }
 
 export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParticleCanvasProps>(
@@ -277,16 +471,20 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
 
     // État mutable du moteur GPU/2D (aucun re-render React pendant l'animation 60fps)
     const engineRef = useRef<{
-      particleCount: number;
-      targetPositions: Float32Array;
-      uploadTargetBuffer: ((pts: Float32Array) => void) | null;
+      totalCount: number;
+      portraitCount: number;
+      auraCount: number;
+      auraTargets: Float32Array;
+      uploadAuraTargets: ((auraPts: Float32Array) => void) | null;
       morphStartAt: number;
       morphDurationMs: number;
       activeLabel: string | null;
     }>({
-      particleCount: 5200,
-      targetPositions: new Float32Array(0),
-      uploadTargetBuffer: null,
+      totalCount: 0,
+      portraitCount: 0,
+      auraCount: 0,
+      auraTargets: new Float32Array(0),
+      uploadAuraTargets: null,
       morphStartAt: -999999,
       morphDurationMs: 4200,
       activeLabel: null,
@@ -317,47 +515,47 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
       () => ({
         triggerShape(shapeId: ShapeId, label?: string) {
           const eng = engineRef.current;
-          if (eng.particleCount <= 0) return;
-          const pts = generateShapePoints(shapeId, eng.particleCount);
-          eng.targetPositions = pts;
-          eng.uploadTargetBuffer?.(pts);
+          if (eng.auraCount <= 0) return;
+          const pts = generateShapePoints(shapeId, eng.auraCount);
+          eng.auraTargets = pts;
+          eng.uploadAuraTargets?.(pts);
           eng.morphStartAt = performance.now();
-          eng.morphDurationMs = 4100; // Mirage holographique subtil 3-4s
+          eng.morphDurationMs = 4300;
           eng.activeLabel = label || shapeId;
           onVisualChangeRef.current?.(eng.activeLabel);
         },
         triggerEmoji(emoji: string, label?: string) {
           const eng = engineRef.current;
-          if (eng.particleCount <= 0 || !emoji) return;
-          const pts = generateEmojiPoints(emoji, eng.particleCount);
-          eng.targetPositions = pts;
-          eng.uploadTargetBuffer?.(pts);
+          if (eng.auraCount <= 0 || !emoji) return;
+          const pts = generateEmojiPoints(emoji, eng.auraCount);
+          eng.auraTargets = pts;
+          eng.uploadAuraTargets?.(pts);
           eng.morphStartAt = performance.now();
-          eng.morphDurationMs = 4300;
+          eng.morphDurationMs = 4500;
           eng.activeLabel = label || emoji;
           onVisualChangeRef.current?.(eng.activeLabel);
         },
         triggerKeyword(word: string) {
           const eng = engineRef.current;
           const clean = (word || '').trim();
-          if (eng.particleCount <= 0 || !clean) return;
-          const pts = generateTextPoints(clean, eng.particleCount);
-          eng.targetPositions = pts;
-          eng.uploadTargetBuffer?.(pts);
+          if (eng.auraCount <= 0 || !clean) return;
+          const pts = generateTextPoints(clean, eng.auraCount);
+          eng.auraTargets = pts;
+          eng.uploadAuraTargets?.(pts);
           eng.morphStartAt = performance.now();
-          eng.morphDurationMs = 4200;
+          eng.morphDurationMs = 4300;
           eng.activeLabel = `« ${clean} »`;
           onVisualChangeRef.current?.(eng.activeLabel);
         },
         async triggerImageCloud(imageSrc: string, label?: string) {
           const eng = engineRef.current;
-          if (eng.particleCount <= 0) return;
-          const pts = await sampleImageToParticleCloud(imageSrc, eng.particleCount);
+          if (eng.auraCount <= 0) return;
+          const pts = await sampleImageToParticleCloud(imageSrc, eng.auraCount);
           if (!pts) return;
-          eng.targetPositions = pts;
-          eng.uploadTargetBuffer?.(pts);
+          eng.auraTargets = pts;
+          eng.uploadAuraTargets?.(pts);
           eng.morphStartAt = performance.now();
-          eng.morphDurationMs = 4800; // Un peu plus long pour apprécier la silhouette de l'image
+          eng.morphDurationMs = 5200;
           eng.activeLabel = label || 'Hologramme';
           onVisualChangeRef.current?.(eng.activeLabel);
         },
@@ -369,311 +567,360 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
       const canvas = canvasRef.current;
       if (!canvas) return;
 
-      const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-      const particleCount = isMobile ? 3800 : 5800;
-      const { basePos, targetPos, params } = buildInitialNebulaBuffers(particleCount);
-
-      engineRef.current.particleCount = particleCount;
-      engineRef.current.targetPositions = targetPos;
-
-      // Tentative d'initialisation WebGL (avec repli automatique Canvas 2D)
-      const gl = canvas.getContext('webgl', {
-        alpha: false,
-        antialias: false,
-        depth: false,
-        powerPreference: 'high-performance',
-        preserveDrawingBuffer: false,
-      });
-
       let rafId = 0;
       let disposed = false;
+      let cleanupRenderer: (() => void) | null = null;
 
-      const initialPalette = resolveParticlePalette(themeRef.current, moodRef.current);
+      const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+      const maxPortrait = isMobile ? 20000 : 38000;
+      const maxAura = isMobile ? 5500 : 7000;
 
-      // État lissé pour des transitions organiques sans saccades
-      const smooth = {
-        voiceOut: 0,
-        voiceIn: 0,
-        bass: 0,
-        mid: 0,
-        treble: 0,
-        thinking: 0,
-        primary: [...initialPalette.primary] as [number, number, number],
-        secondary: [...initialPalette.secondary] as [number, number, number],
-        core: [...initialPalette.core] as [number, number, number],
-      };
+      const initWithBuffers = (data: {
+        count: number;
+        portraitCount: number;
+        auraCount: number;
+        basePos: Float32Array;
+        baseColor: Float32Array;
+        targetPos: Float32Array;
+        params: Float32Array;
+      }) => {
+        if (disposed) return;
 
-      const computeMorphEnvelope = (nowMs: number): number => {
-        const eng = engineRef.current;
-        const elapsed = nowMs - eng.morphStartAt;
-        if (elapsed < 0 || elapsed >= eng.morphDurationMs) {
-          if (eng.activeLabel !== null) {
-            eng.activeLabel = null;
-            onVisualChangeRef.current?.(null);
+        engineRef.current.totalCount = data.count;
+        engineRef.current.portraitCount = data.portraitCount;
+        engineRef.current.auraCount = data.auraCount;
+
+        const gl = canvas.getContext('webgl', {
+          alpha: false,
+          antialias: false,
+          depth: false,
+          powerPreference: 'high-performance',
+          preserveDrawingBuffer: false,
+        });
+
+        const initialPalette = resolveParticlePalette(themeRef.current, moodRef.current);
+        const smooth = {
+          voiceOut: 0,
+          voiceIn: 0,
+          bass: 0,
+          mid: 0,
+          treble: 0,
+          thinking: 0,
+          themeMix: themeRef.current === 'auto' || themeRef.current === 'jarvis' ? 0.28 : 0.78,
+          primary: [...initialPalette.primary] as [number, number, number],
+          secondary: [...initialPalette.secondary] as [number, number, number],
+          core: [...initialPalette.core] as [number, number, number],
+        };
+
+        // Clignement naturel des yeux (toutes les ~3.8 à 5.2 secondes)
+        let nextBlinkAt = performance.now() + 2600;
+        const computeBlink = (nowMs: number): number => {
+          const dtBlink = nowMs - nextBlinkAt;
+          if (dtBlink < 0) return 0;
+          const duration = 175;
+          if (dtBlink > duration) {
+            nextBlinkAt = nowMs + 3400 + Math.random() * 2400;
+            return 0;
           }
-          return 0;
-        }
-        const riseMs = 850;
-        const fallMs = 1200;
-        const holdEnd = eng.morphDurationMs - fallMs;
-        if (elapsed < riseMs) {
-          return elapsed / riseMs;
-        }
-        if (elapsed < holdEnd) {
-          return 1.0;
-        }
-        return Math.max(0, 1 - (elapsed - holdEnd) / fallMs);
-      };
+          // Courbe douce fermeture -> ouverture
+          return Math.sin((dtBlink / duration) * Math.PI);
+        };
 
-      const stepAudioAndMood = (dt: number) => {
-        const metrics = geminiLiveManager.getLiveAudioMetrics();
-        const state = callStateRef.current;
+        const computeMorphEnvelope = (nowMs: number): number => {
+          const eng = engineRef.current;
+          const elapsed = nowMs - eng.morphStartAt;
+          if (elapsed < 0 || elapsed >= eng.morphDurationMs) {
+            if (eng.activeLabel !== null) {
+              eng.activeLabel = null;
+              onVisualChangeRef.current?.(null);
+            }
+            return 0;
+          }
+          const riseMs = 800;
+          const fallMs = 1150;
+          const holdEnd = eng.morphDurationMs - fallMs;
+          if (elapsed < riseMs) return elapsed / riseMs;
+          if (elapsed < holdEnd) return 1.0;
+          return Math.max(0, 1 - (elapsed - holdEnd) / fallMs);
+        };
 
-        // Légère respiration synthétique quand en état speaking/connecting même entre deux syllabes
-        const targetVoiceOut =
-          state === 'speaking'
-            ? Math.max(metrics.output.level, 0.22)
-            : metrics.output.level;
-        const targetVoiceIn = isMutedRef.current ? 0 : metrics.input.level;
-        const targetBass = Math.max(metrics.output.bass, isMutedRef.current ? 0 : metrics.input.bass * 0.7);
-        const targetMid = Math.max(metrics.output.mid, isMutedRef.current ? 0 : metrics.input.mid * 0.7);
-        const targetTreble = Math.max(metrics.output.treble, isMutedRef.current ? 0 : metrics.input.treble * 0.65);
-        const targetThinking =
-          state === 'thinking' || state === 'connecting' || state === 'reconnecting' ? 1.0 : 0.0;
+        const stepAudioAndMood = (dt: number) => {
+          const metrics = geminiLiveManager.getLiveAudioMetrics();
+          const state = callStateRef.current;
 
-        const attack = Math.min(1, dt * 13.0);
-        const release = Math.min(1, dt * 5.2);
+          const targetVoiceOut =
+            state === 'speaking' ? Math.max(metrics.output.level, 0.26) : metrics.output.level;
+          const targetVoiceIn = isMutedRef.current ? 0 : metrics.input.level;
+          const targetBass = Math.max(
+            metrics.output.bass,
+            isMutedRef.current ? 0 : metrics.input.bass * 0.65
+          );
+          const targetMid = Math.max(
+            metrics.output.mid,
+            isMutedRef.current ? 0 : metrics.input.mid * 0.65
+          );
+          const targetTreble = Math.max(
+            metrics.output.treble,
+            isMutedRef.current ? 0 : metrics.input.treble * 0.6
+          );
+          const targetThinking =
+            state === 'thinking' || state === 'connecting' || state === 'reconnecting' ? 1.0 : 0.0;
 
-        smooth.voiceOut += (targetVoiceOut - smooth.voiceOut) * (targetVoiceOut > smooth.voiceOut ? attack : release);
-        smooth.voiceIn += (targetVoiceIn - smooth.voiceIn) * (targetVoiceIn > smooth.voiceIn ? attack : release);
-        smooth.bass += (targetBass - smooth.bass) * (targetBass > smooth.bass ? attack : release);
-        smooth.mid += (targetMid - smooth.mid) * (targetMid > smooth.mid ? attack : release);
-        smooth.treble += (targetTreble - smooth.treble) * (targetTreble > smooth.treble ? attack : release);
-        smooth.thinking += (targetThinking - smooth.thinking) * Math.min(1, dt * 3.5);
+          const attack = Math.min(1, dt * 15.0);
+          const release = Math.min(1, dt * 6.0);
 
-        const pal = resolveParticlePalette(themeRef.current, moodRef.current);
-        const colorRate = Math.min(1, dt * 2.1);
-        for (let c = 0; c < 3; c++) {
-          smooth.primary[c] += (pal.primary[c] - smooth.primary[c]) * colorRate;
-          smooth.secondary[c] += (pal.secondary[c] - smooth.secondary[c]) * colorRate;
-          smooth.core[c] += (pal.core[c] - smooth.core[c]) * colorRate;
-        }
-      };
+          smooth.voiceOut +=
+            (targetVoiceOut - smooth.voiceOut) * (targetVoiceOut > smooth.voiceOut ? attack : release);
+          smooth.voiceIn +=
+            (targetVoiceIn - smooth.voiceIn) * (targetVoiceIn > smooth.voiceIn ? attack : release);
+          smooth.bass += (targetBass - smooth.bass) * (targetBass > smooth.bass ? attack : release);
+          smooth.mid += (targetMid - smooth.mid) * (targetMid > smooth.mid ? attack : release);
+          smooth.treble +=
+            (targetTreble - smooth.treble) * (targetTreble > smooth.treble ? attack : release);
+          smooth.thinking += (targetThinking - smooth.thinking) * Math.min(1, dt * 3.5);
 
-      // === MODE 1 : WEBGL GLSL NATIF HAUTE PERFORMANCE ===
-      if (gl) {
-        const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SRC);
-        const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SRC);
-        const program = vs && fs ? gl.createProgram() : null;
+          const isAuthentic =
+            themeRef.current === 'jarvis' ||
+            (themeRef.current === 'auto' && moodRef.current === 'jarvis');
+          const targetThemeMix = isAuthentic
+            ? 0.24
+            : themeRef.current === 'auto'
+            ? 0.56
+            : 0.78;
+          smooth.themeMix += (targetThemeMix - smooth.themeMix) * Math.min(1, dt * 2.4);
 
-        if (vs && fs && program) {
-          gl.attachShader(program, vs);
-          gl.attachShader(program, fs);
-          gl.linkProgram(program);
+          const pal = resolveParticlePalette(themeRef.current, moodRef.current);
+          const colorRate = Math.min(1, dt * 2.2);
+          for (let c = 0; c < 3; c++) {
+            smooth.primary[c] += (pal.primary[c] - smooth.primary[c]) * colorRate;
+            smooth.secondary[c] += (pal.secondary[c] - smooth.secondary[c]) * colorRate;
+            smooth.core[c] += (pal.core[c] - smooth.core[c]) * colorRate;
+          }
+        };
 
-          if (gl.getProgramParameter(program, gl.LINK_STATUS)) {
-            gl.useProgram(program);
+        // === MODE 1 : WEBGL GLSL HAUTE DENSITÉ (45 000 POINTS) ===
+        if (gl) {
+          const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SRC);
+          const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SRC);
+          const program = vs && fs ? gl.createProgram() : null;
 
-            const baseBuf = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, baseBuf);
-            gl.bufferData(gl.ARRAY_BUFFER, basePos, gl.STATIC_DRAW);
-            const locBase = gl.getAttribLocation(program, 'aBasePos');
-            gl.enableVertexAttribArray(locBase);
-            gl.vertexAttribPointer(locBase, 3, gl.FLOAT, false, 0, 0);
+          if (vs && fs && program) {
+            gl.attachShader(program, vs);
+            gl.attachShader(program, fs);
+            gl.linkProgram(program);
 
-            const targetBuf = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, targetBuf);
-            gl.bufferData(gl.ARRAY_BUFFER, targetPos, gl.DYNAMIC_DRAW);
-            const locTarget = gl.getAttribLocation(program, 'aTargetPos');
-            gl.enableVertexAttribArray(locTarget);
-            gl.vertexAttribPointer(locTarget, 3, gl.FLOAT, false, 0, 0);
+            if (gl.getProgramParameter(program, gl.LINK_STATUS)) {
+              gl.useProgram(program);
 
-            const paramBuf = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, paramBuf);
-            gl.bufferData(gl.ARRAY_BUFFER, params, gl.STATIC_DRAW);
-            const locParams = gl.getAttribLocation(program, 'aParams');
-            gl.enableVertexAttribArray(locParams);
-            gl.vertexAttribPointer(locParams, 4, gl.FLOAT, false, 0, 0);
+              const baseBuf = gl.createBuffer();
+              gl.bindBuffer(gl.ARRAY_BUFFER, baseBuf);
+              gl.bufferData(gl.ARRAY_BUFFER, data.basePos, gl.STATIC_DRAW);
+              const locBase = gl.getAttribLocation(program, 'aBasePos');
+              gl.enableVertexAttribArray(locBase);
+              gl.vertexAttribPointer(locBase, 3, gl.FLOAT, false, 0, 0);
 
-            engineRef.current.uploadTargetBuffer = (pts: Float32Array) => {
-              if (disposed) return;
+              const colorBuf = gl.createBuffer();
+              gl.bindBuffer(gl.ARRAY_BUFFER, colorBuf);
+              gl.bufferData(gl.ARRAY_BUFFER, data.baseColor, gl.STATIC_DRAW);
+              const locColor = gl.getAttribLocation(program, 'aBaseColor');
+              gl.enableVertexAttribArray(locColor);
+              gl.vertexAttribPointer(locColor, 3, gl.FLOAT, false, 0, 0);
+
+              const targetBuf = gl.createBuffer();
               gl.bindBuffer(gl.ARRAY_BUFFER, targetBuf);
-              gl.bufferSubData(gl.ARRAY_BUFFER, 0, pts);
-            };
+              gl.bufferData(gl.ARRAY_BUFFER, data.targetPos, gl.DYNAMIC_DRAW);
+              const locTarget = gl.getAttribLocation(program, 'aTargetPos');
+              gl.enableVertexAttribArray(locTarget);
+              gl.vertexAttribPointer(locTarget, 3, gl.FLOAT, false, 0, 0);
 
-            const uTime = gl.getUniformLocation(program, 'uTime');
-            const uAspect = gl.getUniformLocation(program, 'uAspect');
-            const uDpr = gl.getUniformLocation(program, 'uDpr');
-            const uMorph = gl.getUniformLocation(program, 'uMorph');
-            const uVoiceOut = gl.getUniformLocation(program, 'uVoiceOut');
-            const uVoiceIn = gl.getUniformLocation(program, 'uVoiceIn');
-            const uBass = gl.getUniformLocation(program, 'uBass');
-            const uMid = gl.getUniformLocation(program, 'uMid');
-            const uTreble = gl.getUniformLocation(program, 'uTreble');
-            const uThinking = gl.getUniformLocation(program, 'uThinking');
-            const uColorPrimary = gl.getUniformLocation(program, 'uColorPrimary');
-            const uColorSecondary = gl.getUniformLocation(program, 'uColorSecondary');
-            const uColorCore = gl.getUniformLocation(program, 'uColorCore');
+              const paramBuf = gl.createBuffer();
+              gl.bindBuffer(gl.ARRAY_BUFFER, paramBuf);
+              gl.bufferData(gl.ARRAY_BUFFER, data.params, gl.STATIC_DRAW);
+              const locParams = gl.getAttribLocation(program, 'aParams');
+              gl.enableVertexAttribArray(locParams);
+              gl.vertexAttribPointer(locParams, 4, gl.FLOAT, false, 0, 0);
 
-            gl.enable(gl.BLEND);
-            gl.blendFunc(gl.ONE, gl.ONE); // Blending additif pur (évite la double multiplication par alpha)
-            gl.clearColor(0.0, 0.0, 0.0, 1.0);
+              // Seule la tranche auraCount (à partir de portraitCount) est mise à jour pour les symboles !
+              engineRef.current.uploadAuraTargets = (auraPts: Float32Array) => {
+                if (disposed) return;
+                gl.bindBuffer(gl.ARRAY_BUFFER, targetBuf);
+                gl.bufferSubData(gl.ARRAY_BUFFER, data.portraitCount * 3 * 4, auraPts);
+              };
 
-            const handleResize = () => {
-              const dpr = Math.min(window.devicePixelRatio || 1, 2);
-              const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
-              const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
-              if (canvas.width !== w || canvas.height !== h) {
-                canvas.width = w;
-                canvas.height = h;
-              }
-              gl.viewport(0, 0, canvas.width, canvas.height);
-            };
+              const uTime = gl.getUniformLocation(program, 'uTime');
+              const uAspect = gl.getUniformLocation(program, 'uAspect');
+              const uDpr = gl.getUniformLocation(program, 'uDpr');
+              const uMorph = gl.getUniformLocation(program, 'uMorph');
+              const uVoiceOut = gl.getUniformLocation(program, 'uVoiceOut');
+              const uVoiceIn = gl.getUniformLocation(program, 'uVoiceIn');
+              const uBass = gl.getUniformLocation(program, 'uBass');
+              const uMid = gl.getUniformLocation(program, 'uMid');
+              const uTreble = gl.getUniformLocation(program, 'uTreble');
+              const uThinking = gl.getUniformLocation(program, 'uThinking');
+              const uBlink = gl.getUniformLocation(program, 'uBlink');
+              const uThemeMix = gl.getUniformLocation(program, 'uThemeMix');
+              const uColorPrimary = gl.getUniformLocation(program, 'uColorPrimary');
+              const uColorSecondary = gl.getUniformLocation(program, 'uColorSecondary');
+              const uColorCore = gl.getUniformLocation(program, 'uColorCore');
 
-            handleResize();
-            window.addEventListener('resize', handleResize);
+              gl.enable(gl.BLEND);
+              gl.blendFunc(gl.ONE, gl.ONE);
+              gl.clearColor(0.0, 0.0, 0.0, 1.0);
 
-            let lastTime = performance.now();
-            const startTime = lastTime;
-
-            const render = (now: number) => {
-              if (disposed) return;
-              const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-              lastTime = now;
+              const handleResize = () => {
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+                const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+                if (canvas.width !== w || canvas.height !== h) {
+                  canvas.width = w;
+                  canvas.height = h;
+                }
+                gl.viewport(0, 0, canvas.width, canvas.height);
+              };
 
               handleResize();
-              stepAudioAndMood(dt);
+              window.addEventListener('resize', handleResize);
 
-              const tSec = (now - startTime) / 1000;
-              const morphVal = computeMorphEnvelope(now);
-              const dpr = Math.min(window.devicePixelRatio || 1, 2);
-              const aspect = canvas.width / Math.max(1, canvas.height);
+              let lastTime = performance.now();
+              const startTime = lastTime;
 
-              gl.clear(gl.COLOR_BUFFER_BIT);
-              gl.uniform1f(uTime, tSec);
-              gl.uniform1f(uAspect, aspect);
-              gl.uniform1f(uDpr, dpr);
-              gl.uniform1f(uMorph, morphVal);
-              gl.uniform1f(uVoiceOut, smooth.voiceOut);
-              gl.uniform1f(uVoiceIn, smooth.voiceIn);
-              gl.uniform1f(uBass, smooth.bass);
-              gl.uniform1f(uMid, smooth.mid);
-              gl.uniform1f(uTreble, smooth.treble);
-              gl.uniform1f(uThinking, smooth.thinking);
-              gl.uniform3fv(uColorPrimary, smooth.primary);
-              gl.uniform3fv(uColorSecondary, smooth.secondary);
-              gl.uniform3fv(uColorCore, smooth.core);
+              const render = (now: number) => {
+                if (disposed) return;
+                const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+                lastTime = now;
 
-              gl.drawArrays(gl.POINTS, 0, particleCount);
+                handleResize();
+                stepAudioAndMood(dt);
+
+                const tSec = (now - startTime) / 1000;
+                const morphVal = computeMorphEnvelope(now);
+                const blinkVal = computeBlink(now);
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const aspect = canvas.width / Math.max(1, canvas.height);
+
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                gl.uniform1f(uTime, tSec);
+                gl.uniform1f(uAspect, aspect);
+                gl.uniform1f(uDpr, dpr);
+                gl.uniform1f(uMorph, morphVal);
+                gl.uniform1f(uVoiceOut, smooth.voiceOut);
+                gl.uniform1f(uVoiceIn, smooth.voiceIn);
+                gl.uniform1f(uBass, smooth.bass);
+                gl.uniform1f(uMid, smooth.mid);
+                gl.uniform1f(uTreble, smooth.treble);
+                gl.uniform1f(uThinking, smooth.thinking);
+                gl.uniform1f(uBlink, blinkVal);
+                gl.uniform1f(uThemeMix, smooth.themeMix);
+                gl.uniform3fv(uColorPrimary, smooth.primary);
+                gl.uniform3fv(uColorSecondary, smooth.secondary);
+                gl.uniform3fv(uColorCore, smooth.core);
+
+                gl.drawArrays(gl.POINTS, 0, data.count);
+                rafId = requestAnimationFrame(render);
+              };
+
               rafId = requestAnimationFrame(render);
-            };
 
-            rafId = requestAnimationFrame(render);
-
-            return () => {
-              disposed = true;
-              cancelAnimationFrame(rafId);
-              window.removeEventListener('resize', handleResize);
-              engineRef.current.uploadTargetBuffer = null;
-              try {
-                gl.deleteBuffer(baseBuf);
-                gl.deleteBuffer(targetBuf);
-                gl.deleteBuffer(paramBuf);
-                gl.deleteProgram(program);
-                gl.deleteShader(vs);
-                gl.deleteShader(fs);
-              } catch {}
-            };
+              cleanupRenderer = () => {
+                cancelAnimationFrame(rafId);
+                window.removeEventListener('resize', handleResize);
+                engineRef.current.uploadAuraTargets = null;
+                try {
+                  gl.deleteBuffer(baseBuf);
+                  gl.deleteBuffer(colorBuf);
+                  gl.deleteBuffer(targetBuf);
+                  gl.deleteBuffer(paramBuf);
+                  gl.deleteProgram(program);
+                  gl.deleteShader(vs);
+                  gl.deleteShader(fs);
+                } catch {}
+              };
+              return;
+            }
           }
         }
-      }
 
-      // === MODE 2 : REPLI AUTOMATIQUE CANVAS 2D ADDITIF ===
-      const ctx2d = canvas.getContext('2d');
-      if (!ctx2d) return;
+        // === MODE 2 : REPLI CANVAS 2D SI WEBGL INDISPONIBLE ===
+        const ctx2d = canvas.getContext('2d');
+        if (!ctx2d) return;
 
-      const fallbackCount = Math.min(950, particleCount);
-      engineRef.current.uploadTargetBuffer = null;
+        const stride = Math.max(1, Math.floor(data.portraitCount / 4500));
+        const handleResize2d = () => {
+          const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+          canvas.width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+          canvas.height = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+        };
+        handleResize2d();
+        window.addEventListener('resize', handleResize2d);
 
-      const handleResize2d = () => {
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-        canvas.width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
-        canvas.height = Math.max(1, Math.floor(canvas.clientHeight * dpr));
-      };
-      handleResize2d();
-      window.addEventListener('resize', handleResize2d);
+        let lastTime = performance.now();
+        const startTime = lastTime;
 
-      let lastTime = performance.now();
-      const startTime = lastTime;
+        const render2d = (now: number) => {
+          if (disposed) return;
+          const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+          lastTime = now;
 
-      const render2d = (now: number) => {
-        if (disposed) return;
-        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-        lastTime = now;
+          stepAudioAndMood(dt);
+          const t = (now - startTime) / 1000;
+          const w = canvas.width;
+          const h = canvas.height;
+          const cx = w / 2;
+          const cy = h / 2;
+          const scale = Math.min(w, h) * 0.42;
 
-        stepAudioAndMood(dt);
-        const t = (now - startTime) / 1000;
-        const morphVal = computeMorphEnvelope(now);
-        const w = canvas.width;
-        const h = canvas.height;
-        const cx = w / 2;
-        const cy = h / 2;
-        const scale = Math.min(w, h) * 0.36;
+          ctx2d.globalCompositeOperation = 'source-over';
+          ctx2d.fillStyle = '#000000';
+          ctx2d.fillRect(0, 0, w, h);
+          ctx2d.globalCompositeOperation = 'lighter';
 
-        ctx2d.globalCompositeOperation = 'source-over';
-        ctx2d.fillStyle = '#000000';
-        ctx2d.fillRect(0, 0, w, h);
+          const yaw = Math.sin(t * 0.42) * 0.1;
+          const cosY = Math.cos(yaw);
+          const sinY = Math.sin(yaw);
 
-        ctx2d.globalCompositeOperation = 'lighter';
-        const rC = Math.round(smooth.primary[0] * 255);
-        const gC = Math.round(smooth.primary[1] * 255);
-        const bC = Math.round(smooth.primary[2] * 255);
+          for (let i = 0; i < data.portraitCount; i += stride) {
+            const i3 = i * 3;
+            const x0 = data.basePos[i3];
+            const y0 = data.basePos[i3 + 1];
+            const z0 = data.basePos[i3 + 2];
 
-        const targetPts = engineRef.current.targetPositions;
-        const spin = t * (0.25 + smooth.thinking * 0.7);
-        const cosS = Math.cos(spin);
-        const sinS = Math.sin(spin);
+            const rx = x0 * cosY - z0 * sinY;
+            const rz = x0 * sinY + z0 * cosY;
+            const persp = 2.5 / Math.max(0.8, 2.7 - rz);
+            const sx = cx + rx * scale * persp;
+            const sy = cy - y0 * scale * persp;
 
-        for (let i = 0; i < fallbackCount; i++) {
-          const i3 = i * 3;
-          let x = basePos[i3];
-          let y = basePos[i3 + 1];
-          let z = basePos[i3 + 2];
+            const rC = Math.round(data.baseColor[i3] * 255);
+            const gC = Math.round(data.baseColor[i3 + 1] * 255);
+            const bC = Math.round(data.baseColor[i3 + 2] * 255);
 
-          const rx = x * cosS - z * sinS;
-          const rz = x * sinS + z * cosS;
-          x = rx * (1 + smooth.bass * 0.25);
-          y = y * (1 + smooth.bass * 0.25);
-          z = rz;
-
-          const participates = params[i * 4 + 2] < 0.56;
-          if (participates && morphVal > 0.01 && targetPts.length >= (i + 1) * 3) {
-            const m = morphVal * morphVal * (3 - 2 * morphVal);
-            x = x + (targetPts[i3] - x) * m;
-            y = y + (targetPts[i3 + 1] - y) * m;
-            z = z + (targetPts[i3 + 2] - z) * m;
+            ctx2d.fillStyle = `rgba(${rC},${gC},${bC},0.55)`;
+            ctx2d.fillRect(sx, sy, 1.8, 1.8);
           }
 
-          const persp = 2.6 / Math.max(0.8, 3.2 - z);
-          const sx = cx + x * scale * persp;
-          const sy = cy - y * scale * persp;
-          const rad = Math.max(1.1, (1.6 + smooth.voiceOut * 1.4) * persp);
-
-          ctx2d.fillStyle = `rgba(${rC},${gC},${bC},${0.45 + smooth.voiceOut * 0.3})`;
-          ctx2d.beginPath();
-          ctx2d.arc(sx, sy, rad, 0, Math.PI * 2);
-          ctx2d.fill();
-        }
+          rafId = requestAnimationFrame(render2d);
+        };
 
         rafId = requestAnimationFrame(render2d);
+        cleanupRenderer = () => {
+          cancelAnimationFrame(rafId);
+          window.removeEventListener('resize', handleResize2d);
+        };
       };
 
-      rafId = requestAnimationFrame(render2d);
+      // Charger le nuage 3D haute densité (45 000 points) du portrait de Nova
+      loadPortraitCloud().then((cloud) => {
+        if (disposed) return;
+        if (cloud) {
+          initWithBuffers(slicePortraitBuffers(cloud, maxPortrait, maxAura));
+        } else {
+          initWithBuffers(buildFallbackBuffers(isMobile ? 4000 : 6500));
+        }
+      });
 
       return () => {
         disposed = true;
-        cancelAnimationFrame(rafId);
-        window.removeEventListener('resize', handleResize2d);
+        cleanupRenderer?.();
       };
     }, []);
 
@@ -686,13 +933,13 @@ export const JarvisParticleCanvas = forwardRef<JarvisParticleHandle, JarvisParti
           className="w-full h-full block"
           aria-hidden="true"
         />
-        {/* Halo atmosphérique additif par-dessus le canvas WebGL pour l'effet bloom nébulaire JARVIS */}
+        {/* Halo atmosphérique additif subtil derrière/autour du portrait holographique */}
         <div
-          className="absolute inset-0 transition-all duration-700 mix-blend-screen pointer-events-none"
+          className="absolute inset-0 transition-all duration-700 mix-blend-screen pointer-events-none opacity-80"
           style={{
             background:
               activePalette.glowCss ||
-              'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(36, 142, 255, 0.26) 0%, rgba(62, 88, 250, 0.12) 44%, rgba(0, 0, 0, 0) 74%)',
+              'radial-gradient(ellipse 46% 36% at 50% 48%, rgba(36, 142, 255, 0.24) 0%, rgba(62, 88, 250, 0.11) 44%, rgba(0, 0, 0, 0) 74%)',
           }}
         />
       </div>

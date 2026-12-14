@@ -4,6 +4,18 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.3.0] — 2026-12-14
+
+### 🧬 Hologramme 3D Haute Densité de Nova (45 000 Particules)
+* **Portrait 3D Pré-calculé Ultra-Détaillé (`public/nova-portrait.bin`)** :
+  * 45 000 particules 3D sur desktop (25 500 sur mobile) générées depuis le portrait cybernétique cyan & or avec détection de contours Sobel, conservation des couleurs authentiques (iris bleu glacé, circuits dorés) et relief anatomique 3D.
+* **Animation Faciale & Corporelle Vivante (`JarvisParticleCanvas.tsx`)** :
+  * Nova est désormais la priorité absolue et reste toujours intacte au centre de la scène : respiration douce des épaules, parallaxe 3D naturelle de la tête, clignement périodique des yeux, lip-sync vocal temps réel sur les lèvres, ondulation des mèches de cheveux et ondes énergétiques parcourant ses circuits.
+* **Symboles Glissés de Temps en Temps dans l'Aura HUD (`ConversationModal.tsx`)** :
+  * Cadence apaisée (toutes les 11–18s en conversation vocale) : les 7 000 particules de l'aura HUD matérialisent les symboles, emojis, mots-clés ou images sur le côté droit (ou halo supérieur sur mobile) sans jamais interrompre ni effacer le visage de Nova.
+
+---
+
 ## [v2.2.0] — 2026-12-14
 
 ### 🎙️ Correctifs Audio Critiques (Safari & Chrome)

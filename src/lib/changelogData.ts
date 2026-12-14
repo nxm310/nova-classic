@@ -12,9 +12,31 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.2.0',
+    version: '2.3.0',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Hologramme 3D Haute Densité de Nova (45 000 Points) : Yeux, Lèvres & HUD Vivant',
+    highlights: [
+      {
+        category: '🧬 Portrait Holographique 3D Haute Densité (45 000 Particules)',
+        description:
+          "Modélisation fidèle du personnage cybernétique cyan & or en 45 000 points 3D (25 500 sur mobile) avec relief anatomique réel, circuits lumineux et anneaux HUD rotatifs en 60 fps WebGL.",
+      },
+      {
+        category: '👁️ Animation Vivante : Clignement, Lip-Sync Vocal & Cheveux',
+        description:
+          "Nova devient la priorité absolue de la scène : respiration douce, parallaxe 3D de la tête, clignement naturel des yeux, articulation des lèvres synchronisée à sa voix et mèches de cheveux ondulant sur les aigus.",
+      },
+      {
+        category: '✨ Symboles Glissés en Hologramme Latéral',
+        description:
+          "De temps en temps, les 7 000 particules de l'aura HUD esquissent un symbole (forme 3D, emoji, mot-clé ou photo) à côté d'elle sans jamais effacer ni masquer son visage.",
+      },
+    ],
+  },
+  {
+    version: '2.2.0',
+    date: '14 Décembre 2026',
     title: 'Correctif Micro Safari & Chrome + Thèmes, Emojis 3D & Mots-Clés en Particules',
     highlights: [
       {

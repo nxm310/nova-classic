@@ -210,9 +210,10 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
       }, 22000);
     }
 
-    // 2. Cascade visuelle subreptice : Emoji direct -> Forme 3D -> Emoji mot-clé -> Mot-clé texte holographique
+    // 2. Cascade visuelle occasionnelle ("de temps en temps") : Nova reste toujours prioritaire au centre,
+    //    et l'aura HUD glisse subrepticement un symbole (forme 3D, emoji ou mot-clé) à côté d'elle.
     const now = performance.now();
-    if (now - lastTriggerAtRef.current < 4800) return;
+    if (now - lastTriggerAtRef.current < 11000) return;
 
     const primaryText = liveTranscript.trim() || lastReply.trim();
     const secondaryText = liveTranscript.trim() ? lastReply.trim() : '';
@@ -236,7 +237,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
         }
       }
 
-      if (shapeMatch.id !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 12000) {
+      if (shapeMatch.id !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 24000) {
         lastTriggerAtRef.current = now;
         lastShapeIdRef.current = shapeMatch.id;
         if (shapeMatch.suggestedMood) {
@@ -255,7 +256,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
 
     if (emojiMatch) {
       const emojiKey = `emoji:${emojiMatch.emoji}`;
-      if (emojiKey !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 11000) {
+      if (emojiKey !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 22000) {
         lastTriggerAtRef.current = now;
         lastShapeIdRef.current = emojiKey;
         if (emojiMatch.suggestedMood) {
@@ -268,13 +269,13 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
       }
     }
 
-    // 2c. Repli intelligent : projeter un mot-clé marquant de la phrase en particules holographiques 3D
-    if (now - lastTriggerAtRef.current >= 6500) {
+    // 2c. Repli intelligent (plus rare : toutes les 18s max) : mot-clé saillant en typographie holographique
+    if (now - lastTriggerAtRef.current >= 18000) {
       const fallbackWord =
         extractFallbackKeyword(primaryText) || extractFallbackKeyword(secondaryText);
       if (fallbackWord) {
         const wordKey = `word:${fallbackWord}`;
-        if (wordKey !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 16000) {
+        if (wordKey !== lastShapeIdRef.current || now - lastTriggerAtRef.current > 30000) {
           lastTriggerAtRef.current = now;
           lastShapeIdRef.current = wordKey;
           particleRef.current?.triggerKeyword(fallbackWord);
