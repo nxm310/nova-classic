@@ -175,6 +175,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
   liveTranscript,
   lastReply,
   lastLatencyMs,
+  audioLevels,
   notice,
   errorMsg,
   onInterrupt,
@@ -1000,7 +1001,7 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
 
         {/* BOUTONS D'ACTION INFÉRIEURS FLOTTANTS */}
         <footer className="w-full max-w-md flex items-center justify-center gap-4 sm:gap-7 pt-1 pb-1">
-          {/* Bouton Mute Micro */}
+          {/* Bouton Mute Micro avec VU-mètre vert temps réel */}
           {onToggleMute && (
             <button
               type="button"
@@ -1011,16 +1012,24 @@ export const ConversationModal: React.FC<ConversationModalProps> = ({
               title={isMuted ? 'Réactiver le microphone' : 'Couper le microphone'}
             >
               <div
-                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center border backdrop-blur-md transition-all shadow-xl ${
+                className={`relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center border backdrop-blur-md transition-all shadow-xl overflow-hidden ${
                   isMuted
                     ? 'bg-amber-950/80 border-amber-400/70 text-amber-300 ring-2 ring-amber-500/30'
+                    : (audioLevels?.input || 0) > 0.04
+                    ? 'bg-emerald-950/75 border-emerald-400/80 text-white ring-2 ring-emerald-400/40'
                     : 'bg-black/55 hover:bg-white/10 border-white/15 text-slate-200 hover:text-white'
                 }`}
               >
+                {!isMuted && (audioLevels?.input || 0) > 0.01 && (
+                  <div
+                    className="absolute bottom-0 left-0 right-0 bg-emerald-400/30 transition-all duration-75 pointer-events-none"
+                    style={{ height: `${Math.min(100, Math.round((audioLevels?.input || 0) * 120))}%` }}
+                  />
+                )}
                 {isMuted ? (
-                  <MicOff className="w-5 h-5 sm:w-6 sm:h-6" />
+                  <MicOff className="relative z-10 w-5 h-5 sm:w-6 sm:h-6" />
                 ) : (
-                  <Mic className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-400" />
+                  <Mic className="relative z-10 w-5 h-5 sm:w-6 sm:h-6 text-emerald-400" />
                 )}
               </div>
               <span className="font-semibold text-[11px]">

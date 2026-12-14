@@ -38,8 +38,8 @@ export interface LiveConnectOptions {
   callbacks: LiveSessionCallbacks;
 }
 
-const LIVE_MODEL = 'gemini-4-live';
-const SPEECH_RMS_THRESHOLD = 0.022;
+const LIVE_MODELS = ['gemini-4-live', 'gemini-2.5-flash-native-audio-preview-12-2025'] as const;
+const SPEECH_RMS_THRESHOLD = 0.018;
 const SPEECH_END_DEBOUNCE_MS = 220;
 
 export class GeminiLiveManager {
@@ -55,6 +55,7 @@ export class GeminiLiveManager {
   private sessionReady = false;
   private resumptionHandle: string | null = null;
   private forcePrebuiltVoiceFallback = false;
+  private liveModelIndex = 0;
   private hasCompletedAnyTurn = false;
   private reconnectAttempts = 0;
 
@@ -99,6 +100,7 @@ export class GeminiLiveManager {
     this.antiEcho = Boolean(options.antiEcho);
     this.resumptionHandle = null;
     this.forcePrebuiltVoiceFallback = false;
+    this.liveModelIndex = 0;
     this.hasCompletedAnyTurn = false;
     this.reconnectAttempts = 0;
 
@@ -290,7 +292,8 @@ export class GeminiLiveManager {
         httpOptions: { apiVersion: 'v1beta' },
       });
 
-      const systemText = buildSystemInstruction(profile, memories, 'live');
+      const systemText = buildSystemInstruction(profile, memories, 'live', recentMessages);
+      const selectedLiveModel = LIVE_MODELS[this.liveModelIndex] || LIVE_MODELS[0];
 
       const liveConfig: any = {
         responseModalities: [Modality.AUDIO],
@@ -307,10 +310,6 @@ export class GeminiLiveManager {
         contextWindowCompression: {
           slidingWindow: {},
         },
-        // Reprise transparente de session sur GoAway ou reconnexion réseau
-        sessionResumption: this.resumptionHandle
-          ? { handle: this.resumptionHandle }
-          : {},
         // VAD ultra-réactif pour minimiser le temps de réaction dès la fin de phrase
         realtimeInputConfig: {
           automaticActivityDetection: {
@@ -324,13 +323,20 @@ export class GeminiLiveManager {
         },
       };
 
+      // N'activer sessionResumption que lorsqu'un handle valide existe
+      if (this.resumptionHandle) {
+        liveConfig.sessionResumption = { handle: this.resumptionHandle };
+      } else {
+        liveConfig.sessionResumption = {};
+      }
+
       // Grounding Google Search actif pendant l'appel si activé dans les réglages
       if (profile.webSearch !== false) {
         liveConfig.tools = [{ googleSearch: {} }];
       }
 
       const session = await ai.live.connect({
-        model: LIVE_MODEL,
+        model: selectedLiveModel,
         config: liveConfig,
         callbacks: {
           onopen: () => {
@@ -367,6 +373,17 @@ export class GeminiLiveManager {
                 `Voix personnalisée non compatible Live — bascule automatique sur ${fallbackVoice}.`
               );
               this.scheduleReconnect(150);
+              return;
+            }
+
+            // Si le modèle gemini-4-live n'est pas encore activé sur cette clé API, repli automatique transparent
+            if (
+              !this.hasCompletedAnyTurn &&
+              this.liveModelIndex < LIVE_MODELS.length - 1 &&
+              (code === 1007 || code === 1008 || /not.?found|not.?supported|model/i.test(reason))
+            ) {
+              this.liveModelIndex++;
+              this.scheduleReconnect(120);
               return;
             }
 
@@ -409,27 +426,8 @@ export class GeminiLiveManager {
       this.isConnecting = false;
       this.sessionReady = true;
 
-      // Injecter les 6 derniers échanges du chat pour continuité contextuelle (uniquement nouvelle session)
-      if (!isReconnect && !this.resumptionHandle && recentMessages && recentMessages.length > 0) {
-        const lastTurns = recentMessages
-          .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content?.trim())
-          .slice(-6)
-          .map((m) => ({
-            role: m.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: m.content.slice(0, 1200) }],
-          }));
-
-        if (lastTurns.length > 0) {
-          try {
-            session.sendClientContent({
-              turns: lastTurns,
-              turnComplete: false,
-            });
-          } catch (e) {
-            console.warn('[Gemini 4 Live] Injection historique ignorée:', e);
-          }
-        }
-      }
+      // IMPORTANT : Ne JAMAIS appeler session.sendClientContent({ turnComplete: false }) ici,
+      // car laisser un tour clientContent ouvert bloque le VAD audio (realtimeInput.audio) côté serveur !
 
       if (!this.player?.getIsPlaying()) {
         this.options?.callbacks.onStateChange('listening');

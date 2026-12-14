@@ -4,6 +4,24 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.6.0] — 2026-12-14
+
+### 🎙️ Réparation Complète des Micros (Chrome, Safari & Application Installée PWA)
+* **Appel Direct (`geminiLiveClient.ts`, `pcmAudioEngine.ts`, `promptBuilder.ts`)** :
+  * Suppression de `sendClientContent({ turnComplete: false })` à l'ouverture du WebSocket (qui laissait un tour manuel ouvert et empêchait le serveur d'écouter le flux micro `realtimeInput.audio` dès qu'un historique de chat existait) ; l'historique récent est désormais injecté proprement dans `systemInstruction`.
+  * Appel de `getUserMedia` avant l'instanciation de l'`AudioContext` en alignant le `sampleRate` sur la piste matérielle active (évite le silence/mismatch sur macOS & AirPods) et suppression de toute écriture `'playback'` sur `navigator.audioSession`.
+  * Ajout d'un **VU-mètre vert en direct** dans le bouton *Micro actif* pour visualiser immédiatement la captation de la voix.
+* **Dictée Vocale du Chat (`page.tsx`, `geminiClient.ts`, `audio.ts`)** :
+  * Appel 100 % synchrone de `SpeechRecognition.start()` (zéro `await` avant) + **repli automatique universel `MediaRecorder` + transcription audio Gemini** (avec détection de silence 1,5 s) fonctionnant dans les applications PWA installées sur Mac/iPhone ainsi que sur Safari et Chrome.
+
+### 👩🏻‍🦰 Vrai Avatar Humain 3D Intégral (`public/nova-avatar.glb`, `Avatar3DCanvas.tsx`)
+* **Modèle 3D Complet Avaturn T2 (72 Blendshapes ARKit + Visèmes Oculus)** :
+  * Vraie tête 3D opaque, vraies dents 3D (`Teeth_Mesh`), vraie langue 3D (`Tongue_Mesh`), vrais globes oculaires & cils 3D, cheveux 3D et squelette complet (`Head`, `Neck`, `LeftEye`, `RightEye`) — plus aucun trou ni transparence à l'ouverture de la bouche.
+* **Calibration Lip-Sync & Éclairage** :
+  * Suppression du cumul `jawOpen + mouthOpen + viseme_aa` au profit d'un pilotage normalisé exclusif des visèmes Oculus sur la tête, les dents et la langue ; repositionnement latéral des rim lights pour éviter toute fuite lumineuse arrière.
+
+---
+
 ## [v2.5.0] — 2026-12-14
 
 ### 🎬 Vrai Portrait 3D Réaliste Animé Intégré (`public/nova-avatar.glb`)

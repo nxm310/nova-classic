@@ -645,6 +645,55 @@ export const geminiClient = {
     }
     return [];
   },
+
+  /**
+   * Transcription audio universelle ultra-rapide via Gemini (repli universel pour PWA installée, Safari & navigateurs sans SpeechRecognition).
+   */
+  async transcribeAudio(
+    apiKey: string,
+    audioBase64: string,
+    mimeType: string = 'audio/webm'
+  ): Promise<string> {
+    const key = (apiKey || '').trim();
+    if (!key || !audioBase64) return '';
+
+    const { GoogleGenAI } = await import('@google/genai');
+    const client = new GoogleGenAI({
+      apiKey: key,
+      httpOptions: { apiVersion: 'v1beta' },
+    });
+
+    const models = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-2.5-flash'];
+    for (const model of models) {
+      try {
+        const resp = await client.models.generateContent({
+          model,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  inlineData: {
+                    mimeType,
+                    data: audioBase64,
+                  },
+                },
+                {
+                  text: "Transcris exactement en français ce qui est dit dans cet extrait audio. Réponds UNIQUEMENT par le texte transcrit brut, sans guillemets ni commentaire. Si l'audio est silencieux ou inaudible, réponds par une chaîne vide.",
+                },
+              ],
+            },
+          ],
+        });
+        const text = (resp.text || '').trim();
+        if (text) return text;
+        return '';
+      } catch (err) {
+        console.warn(`[Gemini Transcribe] Repli depuis ${model}:`, err);
+      }
+    }
+    return '';
+  },
 };
 
 /**

@@ -120,27 +120,27 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
         container.innerHTML = '';
         container.appendChild(renderer.domElement);
 
-        // === ÉCLAIRAGE STUDIO PORTRAIT 85MM DOUX & NATUREL ===
-        const hemiLight = new THREE.HemisphereLight(0xf2f6ff, 0x262838, 1.45);
+        // === ÉCLAIRAGE STUDIO PORTRAIT 85MM NATUREL (SANS FUITE LUMINEUSE ARRIÈRE DANS LA BOUCHE) ===
+        const hemiLight = new THREE.HemisphereLight(0xf6f8ff, 0x2a2433, 1.35);
         scene.add(hemiLight);
 
-        // Key light douce frontale (respecte les traits naturels sans ombre dure sous le nez)
-        const keyLight = new THREE.DirectionalLight(0xfff7ee, 1.35);
-        keyLight.position.set(0.9, 1.1, 3.2);
+        // Key light principale douce chaude (avant-gauche)
+        const keyLight = new THREE.DirectionalLight(0xfff5ea, 1.65);
+        keyLight.position.set(1.3, 1.4, 2.8);
         scene.add(keyLight);
 
-        // Fill light douce opposée
-        const fillLight = new THREE.DirectionalLight(0xdceeff, 0.75);
-        fillLight.position.set(-1.6, 0.5, 2.4);
+        // Fill light douce (avant-droite)
+        const fillLight = new THREE.DirectionalLight(0xdceeff, 0.85);
+        fillLight.position.set(-1.7, 0.5, 2.2);
         scene.add(fillLight);
 
-        // Rim light arrière subtile teintée par le thème/humeur JARVIS
+        // Rim / Accent lights latérales (z légèrement positif pour souligner cheveux & pommettes sans traverser la nuque !)
         const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.35);
-        rimLight.position.set(-1.4, 1.2, -2.4);
+        rimLight.position.set(-2.1, 1.1, 0.55);
         scene.add(rimLight);
 
-        const rimLightRight = new THREE.DirectionalLight(0x818cf8, 0.95);
-        rimLightRight.position.set(1.8, 0.8, -2.0);
+        const rimLightRight = new THREE.DirectionalLight(0x818cf8, 1.05);
+        rimLightRight.position.set(2.1, 0.9, 0.55);
         scene.add(rimLightRight);
 
         // === CHARGEMENT DU .GLB ===
@@ -167,7 +167,8 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
         const uniqueMorphNames = new Set<string>();
         let headBone: any = null;
         let neckBone: any = null;
-        let spineBone: any = null;
+        let leftArmBone: any = null;
+        let rightArmBone: any = null;
         let headMesh: any = null;
 
         root.traverse((obj: any) => {
@@ -192,7 +193,7 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
                 influences: obj.morphTargetInfluences,
               });
               Object.keys(obj.morphTargetDictionary).forEach((k) => uniqueMorphNames.add(k));
-              if (!headMesh || /head|face/i.test(obj.name || '')) {
+              if (!headMesh || /head_mesh|wolf3d_head|avatarhead|^head$|^face$/i.test(objName)) {
                 headMesh = obj;
               }
             }
@@ -207,22 +208,27 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
             if (!neckBone && /^(mixamorig\d*:?)?neck$/i.test(n)) {
               neckBone = obj;
             }
-            if (!spineBone && /spine2|chest|upperchest/i.test(n)) {
-              spineBone = obj;
+            if (!leftArmBone && /^(mixamorig\d*:?)?leftarm$/i.test(n)) {
+              leftArmBone = obj;
+            }
+            if (!rightArmBone && /^(mixamorig\d*:?)?rightarm$/i.test(n)) {
+              rightArmBone = obj;
             }
           }
         });
 
-        // Vérifier les capacités d'animation disponibles
+        // Vérifier précisément la famille de morph targets disponible pour ne JAMAIS cumuler jawOpen + mouthOpen + viseme_aa !
+        const hasOculusVisemes =
+          uniqueMorphNames.has('viseme_aa') && uniqueMorphNames.has('viseme_O');
+        const hasArkitJaw = uniqueMorphNames.has('jawOpen');
+        const hasArkitBlink =
+          uniqueMorphNames.has('eyeBlinkLeft') && uniqueMorphNames.has('eyeBlinkRight');
+        const hasArkitSmile =
+          uniqueMorphNames.has('mouthSmileLeft') && uniqueMorphNames.has('mouthSmileRight');
+
         const hasLipSync =
-          uniqueMorphNames.has('jawOpen') ||
-          uniqueMorphNames.has('mouthOpen') ||
-          uniqueMorphNames.has('viseme_aa') ||
-          uniqueMorphNames.has('viseme_O');
-        const hasBlink =
-          uniqueMorphNames.has('eyeBlinkLeft') ||
-          uniqueMorphNames.has('eyeBlinkRight') ||
-          uniqueMorphNames.has('eyesClosed');
+          hasOculusVisemes || hasArkitJaw || uniqueMorphNames.has('mouthOpen');
+        const hasBlink = hasArkitBlink || uniqueMorphNames.has('eyesClosed');
 
         onModelInfoRef.current?.({
           blendshapeCount: uniqueMorphNames.size,
@@ -231,33 +237,63 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
           hasHeadBone: Boolean(headBone),
         });
 
-        // === CADRAGE AUTOMATIQUE PORTRAIT (CORPS COMPLET AVATURN OU TÊTE SEULE FACEBUILDER) ===
+        // === CADRAGE AUTOMATIQUE PORTRAIT (CORPS COMPLET T-POSE / A-POSE AVATURN OU TÊTE SEULE FACEBUILDER) ===
         root.updateMatrixWorld(true);
         const fullBox = new THREE.Box3().setFromObject(root);
         const fullSize = new THREE.Vector3();
-        const fullCenter = new THREE.Vector3();
         fullBox.getSize(fullSize);
-        fullBox.getCenter(fullCenter);
 
-        const isFullBody = fullSize.y > Math.max(fullSize.x, fullSize.z) * 1.9 && fullSize.y > 0.8;
+        // Si l'avatar est en T-pose (bras tendus à l'horizontale), calculer la rotation exacte en espace monde
+        // pour ramener naturellement les deux bras le long du corps (~74° vers le bas), quel que soit le rig !
+        const relaxArmFromTPose = (armBone: any) => {
+          if (!armBone || !armBone.children || armBone.children.length === 0) return;
+          root.updateMatrixWorld(true);
+          const p0 = new THREE.Vector3();
+          const p1 = new THREE.Vector3();
+          armBone.getWorldPosition(p0);
+          armBone.children[0].getWorldPosition(p1);
+          const armDir = p1.sub(p0);
+          if (armDir.lengthSq() < 1e-6) return;
+          armDir.normalize();
+          if (Math.abs(armDir.y) < 0.45 && Math.abs(armDir.x) > 0.6) {
+            const side = Math.sign(armDir.x);
+            const targetDir = new THREE.Vector3(side * 0.26, -0.96, 0.06).normalize();
+            const worldDeltaQ = new THREE.Quaternion().setFromUnitVectors(armDir, targetDir);
+            const parentWorldQ = new THREE.Quaternion();
+            if (armBone.parent) {
+              armBone.parent.getWorldQuaternion(parentWorldQ);
+            }
+            const localDeltaQ = parentWorldQ
+              .clone()
+              .invert()
+              .multiply(worldDeltaQ)
+              .multiply(parentWorldQ);
+            armBone.quaternion.premultiply(localDeltaQ);
+            root.updateMatrixWorld(true);
+          }
+        };
+
+        relaxArmFromTPose(leftArmBone);
+        relaxArmFromTPose(rightArmBone);
+
+        const isFullBody = Boolean(headBone) && fullSize.y > 0.9;
 
         if (isFullBody && headBone) {
-          // Avatar corps complet (ex: Avaturn T2 / Ready Player Me) -> cadrage portrait cinéma tête + haut des épaules
-          const headWorld = new THREE.Vector3();
-          headBone.getWorldPosition(headWorld);
-          const targetHeight = Math.max(0.28, fullSize.y * 0.24);
-          const scale = 0.62 / targetHeight;
+          // Normaliser la taille humaine (~1.70m -> tête ~0.24m) puis centrer exactement sur le visage (yeux/nez) !
+          const scale = 1.72 / Math.max(1.2, fullSize.y);
           root.scale.setScalar(scale);
           root.updateMatrixWorld(true);
 
+          const headWorld = new THREE.Vector3();
           headBone.getWorldPosition(headWorld);
+          // L'os Head est à la base du crâne/haut du cou : le centre du visage est ~7 cm plus haut
           root.position.x -= headWorld.x;
-          root.position.y -= headWorld.y - 0.04;
+          root.position.y -= headWorld.y + 0.065;
           root.position.z -= headWorld.z;
         } else {
-          // Tête seule / Buste (ex: KeenTools FaceBuilder, Avatar SDK)
+          // Tête seule / Buste (ex: KeenTools FaceBuilder, Avatar SDK head)
           const maxDim = Math.max(fullSize.x, fullSize.y, fullSize.z, 0.001);
-          const scale = 0.72 / maxDim;
+          const scale = 0.42 / maxDim;
           root.scale.setScalar(scale);
           root.updateMatrixWorld(true);
 
@@ -265,7 +301,6 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
           const scaledCenter = new THREE.Vector3();
           scaledBox.getCenter(scaledCenter);
           root.position.sub(scaledCenter);
-          root.position.y -= 0.02;
         }
 
         // Sauvegarder la rotation de repos des os pour y ajouter des mouvements subtils
@@ -296,8 +331,8 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
           const w = Math.max(1, container.clientWidth);
           const h = Math.max(1, container.clientHeight);
           camera.aspect = w / h;
-          // Objectif portrait 85mm (zéro déformation grand-angle)
-          camera.position.z = w / h < 0.85 ? 2.48 : 2.08;
+          // Objectif portrait 85mm (fov 22°) : distance 0.98m cadre parfaitement visage + cheveux + col !
+          camera.position.z = w / h < 0.85 ? 1.22 : 0.98;
           camera.updateProjectionMatrix();
           renderer.setSize(w, h);
         };
@@ -386,16 +421,20 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
           gazeX += (targetGazeX - gazeX) * Math.min(1, dt * 5.0);
           gazeY += (targetGazeY - gazeY) * Math.min(1, dt * 5.0);
 
-          // 5. Animation des 52 Blendshapes ARKit + Visèmes Oculus
+          // 5. Animation des 52 Blendshapes ARKit + Visèmes Oculus (SANS double/triple cumul !)
           if (morphMeshes.length > 0) {
             const fastLerp = Math.min(1, dt * 20);
             const medLerp = Math.min(1, dt * 7);
             const slowLerp = Math.min(1, dt * 3.5);
 
-            // Clignement
-            setMorph('eyeBlinkLeft', blinkVal, Math.min(1, dt * 35));
-            setMorph('eyeBlinkRight', blinkVal, Math.min(1, dt * 35));
-            setMorph('eyesClosed', blinkVal, Math.min(1, dt * 35));
+            // Clignement (légère détente naturelle des paupières au repos = 0.08 façon TalkingHead/Avaturn)
+            const lidTarget = Math.min(1.0, 0.08 + blinkVal * 0.92);
+            if (hasArkitBlink) {
+              setMorph('eyeBlinkLeft', lidTarget, Math.min(1, dt * 35));
+              setMorph('eyeBlinkRight', lidTarget, Math.min(1, dt * 35));
+            } else {
+              setMorph('eyesClosed', blinkVal, Math.min(1, dt * 35));
+            }
 
             // Regard vivant
             setMorph('eyeLookOutLeft', Math.max(0, gazeX), medLerp);
@@ -407,32 +446,59 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
             setMorph('eyeLookDownLeft', Math.max(0, -gazeY), medLerp);
             setMorph('eyeLookDownRight', Math.max(0, -gazeY), medLerp);
 
-            // Lip-Sync multi-bandes FFT (voyelles graves -> jawOpen/viseme_O, médiums -> aa/E, aigus -> stretch/SS)
-            const syll = 0.62 + 0.38 * Math.sin(t * 19.5) * Math.cos(t * 7.3);
-            const jawTarget = Math.min(0.68, (smooth.voiceOut * 0.55 + smooth.bass * 0.45 + smooth.mid * 0.35) * syll);
-            const funnelTarget = Math.min(0.45, smooth.bass * 0.55 * (0.5 + 0.5 * Math.sin(t * 11.0)));
-            const stretchTarget = Math.min(0.38, smooth.treble * 0.55 + smooth.mid * 0.22);
+            // Lip-Sync réaliste multi-bandes FFT (dents & langue suivent parfaitement sans sur-ouverture !)
+            const syllA = 0.5 + 0.5 * Math.sin(t * 17.0);
+            const syllO = 0.5 + 0.5 * Math.cos(t * 11.5);
+            const syllE = 0.5 + 0.5 * Math.sin(t * 23.0 + 1.4);
+            const speechEnergy = Math.min(
+              1.0,
+              smooth.voiceOut * 0.72 + smooth.mid * 0.35 + smooth.bass * 0.25
+            );
 
-            setMorph('jawOpen', jawTarget, fastLerp);
-            setMorph('mouthOpen', jawTarget, fastLerp);
-            setMorph('viseme_aa', jawTarget * 0.92, fastLerp);
-            setMorph('viseme_O', funnelTarget * 0.95, fastLerp);
-            setMorph('viseme_E', Math.min(0.42, smooth.mid * 0.52), fastLerp);
-            setMorph('viseme_SS', Math.min(0.35, smooth.treble * 0.5), fastLerp);
-            setMorph('mouthFunnel', funnelTarget * 0.65, fastLerp);
-            setMorph('mouthPucker', funnelTarget * 0.35, fastLerp);
-            setMorph('mouthStretchLeft', stretchTarget * 0.5, fastLerp);
-            setMorph('mouthStretchRight', stretchTarget * 0.5, fastLerp);
-            setMorph('mouthLowerDownLeft', jawTarget * 0.32, fastLerp);
-            setMorph('mouthLowerDownRight', jawTarget * 0.32, fastLerp);
+            if (hasOculusVisemes) {
+              // Piloter exclusivement les visèmes Oculus normalisés (présents sur Head_Mesh, Teeth_Mesh & Tongue_Mesh)
+              let wAA = speechEnergy * (0.35 + smooth.mid * 0.45) * syllA;
+              let wO = speechEnergy * (0.25 + smooth.bass * 0.55) * syllO;
+              let wE = speechEnergy * (0.20 + smooth.mid * 0.40) * syllE;
+              let wSS = speechEnergy * (smooth.treble * 0.55);
+              let wPP = speechEnergy > 0.05 && syllA < 0.16 ? speechEnergy * 0.35 : 0;
 
-            // Expressions d'humeur naturelles
+              // Normaliser la somme des visèmes à <= 0.62 max pour une ouverture de bouche ultra-naturelle
+              const sumV = wAA + wO + wE + wSS + wPP;
+              const maxOpen = 0.58;
+              if (sumV > maxOpen) {
+                const k = maxOpen / sumV;
+                wAA *= k;
+                wO *= k;
+                wE *= k;
+                wSS *= k;
+                wPP *= k;
+              }
+
+              setMorph('viseme_aa', wAA, fastLerp);
+              setMorph('viseme_O', wO, fastLerp);
+              setMorph('viseme_E', wE, fastLerp);
+              setMorph('viseme_SS', wSS, fastLerp);
+              setMorph('viseme_PP', wPP, fastLerp);
+              setMorph('jawOpen', 0, fastLerp);
+              setMorph('mouthOpen', 0, fastLerp);
+            } else if (hasArkitJaw) {
+              const jawTarget = Math.min(0.48, speechEnergy * (0.45 + 0.35 * syllA));
+              const funnelTarget = Math.min(0.32, smooth.bass * 0.45 * syllO);
+              setMorph('jawOpen', jawTarget, fastLerp);
+              setMorph('mouthFunnel', funnelTarget, fastLerp);
+            } else {
+              const openTarget = Math.min(0.48, speechEnergy * (0.45 + 0.35 * syllA));
+              setMorph('mouthOpen', openTarget, fastLerp);
+            }
+
+            // Expressions d'humeur naturelles (sans cumuler mouthSmile + mouthSmileLeft/Right)
             const activeMood = moodRef.current;
             const smile =
               activeMood === 'joy'
-                ? 0.48
+                ? 0.44
                 : activeMood === 'affection'
-                ? 0.36
+                ? 0.34
                 : activeMood === 'jarvis'
                 ? 0.16
                 : activeMood === 'calm'
@@ -441,18 +507,21 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
             const browUp =
               activeMood === 'joy'
                 ? 0.22
-                : smooth.voiceOut * 0.18 + smooth.voiceIn * 0.15 + smooth.thinking * 0.14;
-            const browDown = activeMood === 'intense' ? 0.28 : 0.0;
-            const squint = activeMood === 'joy' ? 0.24 : activeMood === 'affection' ? 0.14 : 0.04;
+                : smooth.voiceOut * 0.16 + smooth.voiceIn * 0.14 + smooth.thinking * 0.12;
+            const browDown = activeMood === 'intense' ? 0.26 : 0.0;
+            const squint = activeMood === 'joy' ? 0.22 : activeMood === 'affection' ? 0.14 : 0.04;
 
-            setMorph('mouthSmileLeft', smile, slowLerp);
-            setMorph('mouthSmileRight', smile, slowLerp);
-            setMorph('mouthSmile', smile, slowLerp);
+            if (hasArkitSmile) {
+              setMorph('mouthSmileLeft', smile, slowLerp);
+              setMorph('mouthSmileRight', smile, slowLerp);
+            } else {
+              setMorph('mouthSmile', smile, slowLerp);
+            }
             setMorph('cheekSquintLeft', squint, slowLerp);
             setMorph('cheekSquintRight', squint, slowLerp);
-            setMorph('browInnerUp', Math.min(0.45, browUp), medLerp);
-            setMorph('browOuterUpLeft', Math.min(0.35, browUp * 0.65), medLerp);
-            setMorph('browOuterUpRight', Math.min(0.35, browUp * 0.65), medLerp);
+            setMorph('browInnerUp', Math.min(0.42, browUp), medLerp);
+            setMorph('browOuterUpLeft', Math.min(0.32, browUp * 0.65), medLerp);
+            setMorph('browOuterUpRight', Math.min(0.32, browUp * 0.65), medLerp);
             setMorph('browDownLeft', browDown, slowLerp);
             setMorph('browDownRight', browDown, slowLerp);
           }
@@ -462,11 +531,12 @@ export const Avatar3DCanvas: React.FC<Avatar3DCanvasProps> = ({
           avatarGroup.position.y = breathY;
 
           const yaw =
-            Math.sin(t * 0.45) * 0.085 +
+            Math.sin(t * 0.45) * 0.075 +
             Math.sin(t * 1.35) * (smooth.voiceOut * 0.035);
           const pitch =
-            Math.cos(t * 0.35) * 0.035 +
-            Math.sin(t * 2.1) * (smooth.voiceIn * 0.03 + smooth.voiceOut * 0.025);
+            -0.045 +
+            Math.cos(t * 0.35) * 0.03 +
+            Math.sin(t * 2.1) * (smooth.voiceIn * 0.03 + smooth.voiceOut * 0.022);
           const roll =
             Math.sin(t * 0.32) * 0.028 +
             (moodRef.current === 'affection' ? 0.045 : 0);

@@ -508,23 +508,9 @@ export class PcmMicRecorder {
     const targetSampleRate = this.options.targetSampleRate || 16000;
     const chunkSamples = this.options.chunkSamples || 640; // 40 ms @ 16kHz
 
-    // 1. Passer AudioSession Safari en 'play-and-record' et créer l'AudioContext SYNCHRONEMENT
-    //    avant tout await getUserMedia() afin de conserver le déverrouillage geste utilisateur !
+    // 1. Safari macOS/iOS : activer 'play-and-record' puis appeler getUserMedia EN PREMIER
+    //    (créer l'AudioContext APRÈS getUserMedia évite le désalignement de sampleRate matériel sur macOS/AirPods !)
     setLiveAudioSessionActive(true);
-
-    const AudioCtxClass = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioCtxClass) {
-      throw new Error("Web Audio API non supportée par ce navigateur.");
-    }
-
-    try {
-      this.ctx = new AudioCtxClass({ latencyHint: 'interactive' });
-    } catch {
-      this.ctx = new AudioCtxClass();
-    }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
 
     let stream: MediaStream;
     try {
@@ -538,7 +524,6 @@ export class PcmMicRecorder {
         video: false,
       });
     } catch (firstErr: any) {
-      // Repli sans contraintes avancées si le matériel/navigateur rejette OverconstrainedError ou NotSupportedError
       if (firstErr?.name === 'OverconstrainedError' || firstErr?.name === 'NotSupportedError') {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       } else {
@@ -546,6 +531,21 @@ export class PcmMicRecorder {
       }
     }
     this.stream = stream;
+
+    const AudioCtxClass = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtxClass) {
+      throw new Error("Web Audio API non supportée par ce navigateur.");
+    }
+
+    // Aligner la fréquence de l'AudioContext sur celle de la piste micro matérielle active si disponible
+    const trackRate = stream.getAudioTracks()[0]?.getSettings?.()?.sampleRate;
+    try {
+      this.ctx = trackRate
+        ? new AudioCtxClass({ latencyHint: 'interactive', sampleRate: trackRate })
+        : new AudioCtxClass({ latencyHint: 'interactive' });
+    } catch {
+      this.ctx = new AudioCtxClass();
+    }
 
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume().catch(() => {});

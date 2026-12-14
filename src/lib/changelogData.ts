@@ -12,9 +12,31 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
-    version: '2.5.0',
+    version: '2.6.0',
     date: '14 Décembre 2026',
     isLatest: true,
+    title: 'Vrai Avatar Humain 3D Complet (72 Blendshapes, Dents & Yeux 3D) + Micro Universel (Chrome, Safari & PWA)',
+    highlights: [
+      {
+        category: '🎙️ Correctif Définitif Micros (Chrome, Safari & Application Installée PWA)',
+        description:
+          "Suppression du tour clientContent ouvert qui bloquait l'écoute serveur, alignement matériel du sampleRate micro sur macOS/AirPods, VU-mètre vert temps réel sur le bouton Micro, et repli MediaRecorder + transcription Gemini automatique pour la dictée en PWA/Safari.",
+      },
+      {
+        category: '👩🏻‍🦰 Vrai Avatar Humain 3D Complet Intégré (Avaturn T2 · 72 Blendshapes)',
+        description:
+          "Remplacement du maillage photo 2.5D par un vrai modèle humain 3D intégral (vraie tête 3D, vraies dents 3D, vraie langue 3D, vrais yeux & cils 3D, cheveux ondulés 3D) : aucune transparence quand elle ouvre la bouche.",
+      },
+      {
+        category: '🗣️ Lip-Sync Visèmes Oculus Normalisés & Éclairage Sans Fuite',
+        description:
+          "Pilotage exclusif et normalisé des visèmes Oculus (viseme_aa/O/E/SS/PP) synchronisés sur la tête, les dents et la langue sans sur-ouverture, éclairage portrait 85 mm latéral doux et aura HUD JARVIS procédurale instantanée (0 Ko).",
+      },
+    ],
+  },
+  {
+    version: '2.5.0',
+    date: '14 Décembre 2026',
     title: 'Portrait 3D Réaliste Animé Intégré (.GLB · 14 Morph Targets ARKit) — Zéro Points sur le Visage',
     highlights: [
       {

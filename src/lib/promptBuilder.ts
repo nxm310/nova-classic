@@ -1,5 +1,5 @@
 import { PERSONALITY_PRESETS } from '@/lib/constants';
-import { CompanionProfile, MemoryItem } from '@/types/companion';
+import { CompanionProfile, MemoryItem, ChatMessage } from '@/types/companion';
 
 export interface LengthConfig {
   sectionPrompt: string;
@@ -48,7 +48,8 @@ export function getLengthConfig(profile: CompanionProfile): LengthConfig {
 export function buildSystemInstruction(
   profile: CompanionProfile,
   memories?: MemoryItem[],
-  mode: 'chat' | 'live' = 'chat'
+  mode: 'chat' | 'live' = 'chat',
+  recentMessages?: ChatMessage[]
 ): string {
   const preset = PERSONALITY_PRESETS.find((p) => p.id === profile.presetId);
   const presetInstruction = preset ? preset.promptInstruction : '';
@@ -57,6 +58,25 @@ export function buildSystemInstruction(
   const memoriesText =
     memories && memories.length > 0
       ? memories.map((m) => `• ${m.content}`).join('\n')
+      : '';
+
+  const recentContextText =
+    mode === 'live' && recentMessages && recentMessages.length > 0
+      ? recentMessages
+          .filter(
+            (m) =>
+              !m.id.endsWith('_err') &&
+              (m.role === 'user' || m.role === 'assistant') &&
+              m.content?.trim()
+          )
+          .slice(-4)
+          .map(
+            (m) =>
+              `${m.role === 'assistant' ? profile.name || 'Nova' : 'Utilisateur'}: ${m.content
+                .trim()
+                .slice(0, 260)}`
+          )
+          .join('\n')
       : '';
 
   const liveGuidance =
@@ -83,6 +103,9 @@ export function buildSystemInstruction(
       ? `[CONTEXTE SUR TON AMI(E)]\n${profile.userContext.trim()}`
       : '',
     memoriesText ? `[SOUVENIRS MÉMORISÉS]\n${memoriesText}` : '',
+    recentContextText
+      ? `[DERNIERS ÉCHANGES DU CHAT (POUR CONTEXTE UNIQUEMENT)]\n${recentContextText}`
+      : '',
     liveGuidance.trim(),
   ];
 

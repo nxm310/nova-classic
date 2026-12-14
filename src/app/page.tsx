@@ -99,6 +99,10 @@ export default function NovaClassicApp() {
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const messagesRef = useRef(messages);
   const recognitionRef = useRef<any>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const silenceMonitorRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const audioCtxDictationRef = useRef<AudioContext | null>(null);
   const visionIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isAntiEchoRef = useRef(false);
@@ -541,43 +545,217 @@ ${promptText}`;
     }
   };
 
-  // --- Dictée Vocale Simple (Microphone) ---
-  const toggleVoiceRecording = async () => {
-    if (isRecording) {
-      recognitionRef.current?.stop();
+  // --- Dictée Vocale Universelle (SpeechRecognition synchrone + Repli MediaRecorder -> Gemini Audio pour Safari/PWA) ---
+  const cleanupMediaDictation = () => {
+    if (silenceMonitorRef.current) {
+      clearInterval(silenceMonitorRef.current);
+      silenceMonitorRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {}
+      });
+      mediaStreamRef.current = null;
+    }
+    if (audioCtxDictationRef.current) {
+      audioCtxDictationRef.current.close().catch(() => {});
+      audioCtxDictationRef.current = null;
+    }
+    mediaRecorderRef.current = null;
+  };
+
+  const startFallbackGeminiDictation = async () => {
+    try {
+      setLiveAudioSessionActive(true);
+      if (!navigator.mediaDevices?.getUserMedia) {
+        alert("L'accès au microphone n'est pas autorisé dans ce navigateur.");
+        setIsRecording(false);
+        return;
+      }
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+      mediaStreamRef.current = stream;
+
+      const mimeCandidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+      let chosenMime = '';
+      if (typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function') {
+        chosenMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+      }
+
+      const recorder = chosenMime
+        ? new MediaRecorder(stream, { mimeType: chosenMime })
+        : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        const finalMime = recorder.mimeType || chosenMime || 'audio/webm';
+        cleanupMediaDictation();
+        setIsRecording(false);
+
+        if (chunks.length === 0) return;
+        const blob = new Blob(chunks, { type: finalMime });
+        if (blob.size < 400) return;
+
+        const apiKey = storage.getApiKey();
+        if (!apiKey) {
+          setIsSettingsOpen(true);
+          return;
+        }
+
+        try {
+          setIsLoading(true);
+          const buf = await blob.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let bin = '';
+          const step = 0x8000;
+          for (let i = 0; i < bytes.length; i += step) {
+            bin += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + step)));
+          }
+          const b64 = window.btoa(bin);
+          const cleanMime = finalMime.split(';')[0] || 'audio/webm';
+          const transcript = await geminiClient.transcribeAudio(apiKey, b64, cleanMime);
+          setIsLoading(false);
+          if (transcript.trim()) {
+            setInputText('');
+            handleSendMessage(transcript.trim());
+          }
+        } catch (err) {
+          console.warn('[Dictée Gemini] Échec transcription:', err);
+          setIsLoading(false);
+        }
+      };
+
+      recorder.start(200);
+      setIsRecording(true);
+
+      // Détection automatique de fin de parole (1,5s de silence après avoir parlé -> envoi automatique !)
+      try {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (AudioCtx) {
+          const actx = new AudioCtx();
+          audioCtxDictationRef.current = actx;
+          if (actx.state === 'suspended') await actx.resume().catch(() => {});
+          const src = actx.createMediaStreamSource(stream);
+          const analyser = actx.createAnalyser();
+          analyser.fftSize = 256;
+          src.connect(analyser);
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          let heardSpeech = false;
+          let lastVoiceAt = Date.now();
+          const startedAt = Date.now();
+
+          silenceMonitorRef.current = setInterval(() => {
+            if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== 'recording') return;
+            analyser.getByteTimeDomainData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i++) {
+              const v = (data[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / data.length);
+            const now = Date.now();
+            if (rms > 0.025) {
+              heardSpeech = true;
+              lastVoiceAt = now;
+            } else if (heardSpeech && now - lastVoiceAt > 1500) {
+              try {
+                mediaRecorderRef.current.stop();
+              } catch {}
+            } else if (!heardSpeech && now - startedAt > 12000) {
+              try {
+                mediaRecorderRef.current.stop();
+              } catch {}
+            }
+          }, 100);
+        }
+      } catch {}
+    } catch (err: any) {
+      console.warn('[Micro] Accès refusé ou indisponible:', err);
+      cleanupMediaDictation();
       setIsRecording(false);
-      setLiveAudioSessionActive(false);
+      alert(
+        "Impossible d'accéder au microphone (" +
+          (err?.message || err?.name || 'autorisation refusée') +
+          '). Vérifie les autorisations Micro du navigateur / macOS.'
+      );
+    }
+  };
+
+  const toggleVoiceRecording = () => {
+    if (isRecording) {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          cleanupMediaDictation();
+          setIsRecording(false);
+        }
+        return;
+      }
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+      setIsRecording(false);
       return;
     }
 
-    // Basculer AudioSession Safari en 'play-and-record' avant d'ouvrir la dictée vocale
+    // IMPORTANT : ZÉRO await avant rec.start() / getUserMedia pour préserver le geste utilisateur Safari & PWA !
     setLiveAudioSessionActive(true);
-    audioManager.unlock().catch(() => {});
-
     streamingSpeechQueue.stop();
     audioManager.stopAll();
     setIsPlayingAudio(false);
     setPlayingMessageId(null);
 
-    // Léger délai pour s'assurer que le matériel audio est bien libéré par tout élément audio en cours
-    await new Promise((r) => setTimeout(r, 60));
+    // En mode PWA standalone (application installée sur Mac/iPhone), SpeechRecognition est souvent bloqué par l'OS :
+    // utiliser directement MediaRecorder + Gemini Audio si SpeechRecognition est absent ou échoue !
+    const isStandalonePwa =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(display-mode: standalone)')?.matches ||
+        Boolean((window.navigator as any).standalone));
 
+    if (isStandalonePwa) {
+      void startFallbackGeminiDictation();
+      return;
+    }
+
+    let handledByFallback = false;
     const rec = audioManager.createSpeechRecognition(
       (transcript) => {
         setIsRecording(false);
-        setLiveAudioSessionActive(false);
+        setInputText('');
         if (transcript.trim()) {
           handleSendMessage(transcript.trim());
         }
       },
-      (err) => {
-        console.warn('Erreur reconnaissance vocale:', err);
-        setIsRecording(false);
-        setLiveAudioSessionActive(false);
+      (errCode) => {
+        console.warn('[SpeechRecognition] Repli automatique vers capture audio Gemini suite à:', errCode);
+        try {
+          recognitionRef.current?.abort?.();
+        } catch {}
+        if (!handledByFallback && errCode !== 'aborted') {
+          handledByFallback = true;
+          void startFallbackGeminiDictation();
+        } else {
+          setIsRecording(false);
+        }
       },
       () => {
-        setIsRecording(false);
-        setLiveAudioSessionActive(false);
+        if (!handledByFallback && !mediaRecorderRef.current) {
+          setIsRecording(false);
+        }
+      },
+      (interimText) => {
+        setInputText(interimText);
       }
     );
 
@@ -587,11 +765,12 @@ ${promptText}`;
         rec.start();
         setIsRecording(true);
       } catch (e) {
-        console.warn('Échec démarrage dictée vocale:', e);
-        setIsRecording(false);
+        console.warn('[SpeechRecognition] Échec start(), bascule MediaRecorder:', e);
+        handledByFallback = true;
+        void startFallbackGeminiDictation();
       }
     } else {
-      alert("La reconnaissance vocale n'est pas supportée sur ce navigateur.");
+      void startFallbackGeminiDictation();
     }
   };
 
