@@ -232,11 +232,8 @@ export const geminiClient = {
     });
 
     const lastUserText = normalized[normalized.length - 1]?.content || '';
-    const needsSearch =
-      profile.webSearch !== false &&
-      /(https?:\/\/|recherche|google|actualit|nouvelle|prix|date de sortie|qui est|qu'est-ce que|qu'est ce que|c'est quoi|meteo|météo|version|derni[eè]re minute|aujourd'hui|hier|2026)/i.test(
-        lastUserText
-      );
+    const enableWebSearch = profile.webSearch !== false;
+    const hasUrl = /https?:\/\/\S+/i.test(lastUserText);
 
     const candidateModels = getModelCandidates(profile.responseQuality);
     const { GoogleGenAI, ThinkingLevel } = await import('@google/genai');
@@ -252,9 +249,15 @@ export const geminiClient = {
 
       const thinkingLevel = getThinkingLevelForModel(model, selectedLength);
 
-      const attemptConfigs = needsSearch
+      const attemptConfigs: Array<{
+        withSearch: boolean;
+        withUrlContext?: boolean;
+        withThinking: boolean;
+      }> = enableWebSearch
         ? [
+            ...(hasUrl ? [{ withSearch: true, withUrlContext: true, withThinking: true }] : []),
             { withSearch: true, withThinking: true },
+            { withSearch: true, withThinking: false },
             { withSearch: false, withThinking: true },
             { withSearch: false, withThinking: false },
           ]
@@ -267,6 +270,10 @@ export const geminiClient = {
         try {
           // Pour un premier tour texte seul, une chaîne simple est encore plus légère et universelle
           const isSingleTextTurn = inputSteps.length === 1 && !imageBase64;
+          const toolsList: any[] = [];
+          if (cfg.withSearch) toolsList.push({ type: 'google_search' });
+          if (cfg.withUrlContext) toolsList.push({ type: 'url_context' });
+
           const requestBody: any = {
             model,
             input: isSingleTextTurn ? normalized[0].content : inputSteps,
@@ -281,7 +288,7 @@ export const geminiClient = {
                   },
                 }
               : {}),
-            ...(cfg.withSearch ? { tools: [{ type: 'google_search' }] } : {}),
+            ...(toolsList.length > 0 ? { tools: toolsList } : {}),
           };
 
           const stream = await client.interactions.create(
@@ -392,15 +399,33 @@ export const geminiClient = {
           ? ThinkingLevel.MEDIUM
           : ThinkingLevel.LOW;
 
-      for (const withThinking of [true, false]) {
+      const fallbackAttempts = enableWebSearch
+        ? [
+            { withSearch: true, withThinking: true },
+            { withSearch: false, withThinking: true },
+            { withSearch: false, withThinking: false },
+          ]
+        : [
+            { withSearch: false, withThinking: true },
+            { withSearch: false, withThinking: false },
+          ];
+
+      for (const fbCfg of fallbackAttempts) {
         try {
+          const fbTools: any[] = [];
+          if (fbCfg.withSearch) {
+            fbTools.push({ googleSearch: {} });
+            if (hasUrl) fbTools.push({ urlContext: {} });
+          }
+
           const stream = await betaClient.models.generateContentStream({
             model,
             contents,
             config: {
               systemInstruction,
               ...(signal ? { abortSignal: signal } : {}),
-              ...(withThinking ? { thinkingConfig: { thinkingLevel: thinkingEnum } } : {}),
+              ...(fbCfg.withThinking ? { thinkingConfig: { thinkingLevel: thinkingEnum } } : {}),
+              ...(fbTools.length > 0 ? { tools: fbTools } : {}),
             },
           });
 
@@ -454,7 +479,10 @@ export const geminiClient = {
           if (err?.name === 'AbortError') throw err;
           const parsed = extractGeminiErrorMessage(err);
           lastErrorMessage = parsed.message;
-          console.warn(`[Gemini Chat Fallback] Échec ${model} (thinking=${withThinking}):`, parsed.message);
+          console.warn(
+            `[Gemini Chat Fallback] Échec ${model} (search=${fbCfg.withSearch}, thinking=${fbCfg.withThinking}):`,
+            parsed.message
+          );
           if (parsed.isAuthError) {
             throw new Error(parsed.message);
           }

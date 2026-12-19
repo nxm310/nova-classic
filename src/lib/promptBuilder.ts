@@ -72,8 +72,31 @@ export function buildSystemInstruction(
 - N'utilise pas d'émojis ni de smileys car tes réponses peuvent être lues à voix haute.
 - Si une capture d'écran est jointe, analyse-la immédiatement et réponds avec précision.`;
 
+  const nowLabel = (() => {
+    try {
+      return new Intl.DateTimeFormat('fr-FR', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date());
+    } catch {
+      return new Date().toISOString();
+    }
+  })();
+
+  const webAccessGuidance =
+    profile.webSearch !== false
+      ? `[CONNEXION INTERNET & DATE ACTUELLE]
+- Nous sommes le ${nowLabel}.
+- Tu es connecté à Internet en temps réel via l'outil Google Search. Pour toute question d'actualité, météo, sport, finance, prix, sortie récente, personnalité ou fait récent, effectue une recherche Google avant de répondre afin de fournir de vraies informations à jour sans jamais inventer.`
+      : `[DATE ACTUELLE]\n- Nous sommes le ${nowLabel}.`;
+
   const sections = [
     `Tu es ${profile.name || 'Léo'}, compagnon conversationnel IA personnel.`,
+    webAccessGuidance,
     lengthSetting.sectionPrompt,
     presetInstruction ? `[PERSONNALITÉ]\n${presetInstruction}` : '',
     profile.customInstructions?.trim()

@@ -4,6 +4,17 @@ Document récapitulatif centralisé de toutes les versions de Nova Classic, comp
 
 ---
 
+## [v2.4.1] — 2026-12-19
+
+### 🌐 Connexion Internet Temps Réel Permanente
+* **Grounding Google Search Systématique (`geminiClient.ts`)** :
+  * Suppression du filtre regex restrictif `needsSearch` qui bloquait la recherche Web pour les questions sans mots-clés spécifiques (météo, scores, bourse, infos du jour...).
+  * Activation systématique de `google_search` (+ `url_context` lorsqu'une URL est partagée) sur l'API Interactions **et** sur la voie de repli `generateContentStream` (`v1beta`).
+* **Date & Heure Actuelles (`promptBuilder.ts`)** :
+  * Injection automatique de la date et heure locales françaises (`Intl.DateTimeFormat`) et consigne explicite d'utiliser Google Search pour les faits récents en mode Chat et Appel Direct.
+
+---
+
 ## [v2.4.0] — 2026-12-14
 
 ### 🗂️ Base de Données d'Objets 3D & Explorateur de Bibliothèque

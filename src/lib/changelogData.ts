@@ -12,9 +12,26 @@ export interface ChangelogVersion {
 
 export const CHANGELOG_DATA: ChangelogVersion[] = [
   {
+    version: '2.4.1',
+    date: '19 Décembre 2026',
+    isLatest: true,
+    title: 'Connexion Internet Temps Réel Permanente (Google Search + Date Live)',
+    highlights: [
+      {
+        category: '🌐 Google Search Permanent (Chat, Repli & Appel Direct)',
+        description:
+          "Suppression du filtre restrictif par mots-clés : Google Search (et lecture d'URL via url_context) est désormais actif sur toutes les requêtes en Chat, sur la voie de repli generateContentStream et en Appel Direct Gemini 4 Live.",
+      },
+      {
+        category: '🕒 Date & Heure Réelles Injectées en Direct',
+        description:
+          "Injection dynamique de la date et de l'heure exactes dans les instructions système pour ancrer météo, actualités, scores sportifs, cours financiers et événements récents.",
+      },
+    ],
+  },
+  {
     version: '2.4.0',
     date: '14 Décembre 2026',
-    isLatest: true,
     title: 'Base de Données d’Objets 3D (SVG, Modèles 3D, Emojis & Objets Perso)',
     highlights: [
       {
